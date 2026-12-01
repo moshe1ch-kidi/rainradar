@@ -1,21 +1,18 @@
-# Rain radar workflow
+# Rain radar workflow - runs itself in a chain every ~5 minutes
 name: Update rain radar
 
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
+  schedule:
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: read
   pages: write
   id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
+  actions: write
 
 jobs:
   build:
@@ -37,9 +34,34 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  next:
+    needs: [build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Wait
+        run: sleep 270
+
+      - name: Start next run (only if no newer run exists)
+        run: |
+          newer=$(gh run list --workflow radar.yml --limit 20 --json databaseId,status \
+            --jq "[.[] | select(.status != \"completed\" and .databaseId > ${{ github.run_id }})] | length")
+          if [ "$newer" -gt 0 ]; then
+            echo "A newer run exists - this chain stops here."
+          else
+            gh workflow run radar.yml --ref main
+            echo "Next run started."
+          fi
