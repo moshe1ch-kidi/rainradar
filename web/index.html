@@ -110,7 +110,8 @@ function vectorBase(style){
 }
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT});
 const heMap = vectorBase('bright');
-const bases = heMap ? {'OpenStreetMap בעברית': heMap, 'OpenStreetMap רגילה': osm} : {'OpenStreetMap רגילה': osm};
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 12, attribution: '&copy; Esri' + IMS_CREDIT});
+const bases = heMap ? {'OpenStreetMap בעברית': heMap, 'OpenStreetMap רגילה': osm, 'לוויין': sat} : {'OpenStreetMap רגילה': osm, 'לוויין': sat};
 let fellBack = false;
 function fallback(reason){
   console.warn('מעבר למפה הרגילה:', reason);
@@ -241,7 +242,12 @@ map.on('click', async e => {
     return;
   }
   const t0 = label(f.stamp).split('  ')[0];
-  const localUrl = f.url.startsWith('http') ? localCopies[f.stamp] : f.url;
+  let localUrl = f.url.startsWith('http') ? localCopies[f.stamp] : f.url, usedStamp = f.stamp;
+  if (!localUrl) {
+    // אין עותק לפריים הזה: לוקחים את העותק הקרוב ביותר שלפניו, אם הוא עד 20 דקות קודם
+    const prev = Object.keys(localCopies).filter(s => s <= f.stamp).sort().pop();
+    if (prev && toMin(f.stamp) - toMin(prev) <= 20) { localUrl = localCopies[prev]; usedStamp = prev; }
+  }
   if (!localUrl) {
     const lu = localUpdated ? ' (יש עד ' + localUpdated.slice(8,10) + ':' + localUpdated.slice(10,12) + ')' : '';
     L.popup().setLatLng(e.latlng).setContent(`<div class="rain-pop"><div class="s">עוצמת הגשם עוד לא זמינה לפריים של ${t0}${lu}.<br>השתמש בצבעים שבמקרא, או עבור לפריים מוקדם יותר.</div></div>`).openOn(map);
@@ -254,7 +260,7 @@ map.on('click', async e => {
   const x = Math.floor((p.x - nw.x) / (se.x - nw.x) * px.w);
   const y = Math.floor((p.y - nw.y) / (se.y - nw.y) * px.h);
   const k = rainAt({...px, x, y});
-  const t = label(f.stamp).split('  ')[0];
+  const t = label(usedStamp).split('  ')[0] + (usedStamp !== f.stamp ? ' (הפריים הקרוב שיש לו נתונים)' : '');
   let html;
   if(k < 0){
     html = `<div class="rain-pop"><div class="v">אין גשם</div><div class="s">בשעה ${t}</div></div>`;
