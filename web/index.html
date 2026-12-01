@@ -51,10 +51,31 @@ const FRAME_MS = 500;
 const $ = id => document.getElementById(id);
 
 const map = L.map('map').setView([31.7, 35.0], 7);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-  maxZoom: 12, subdomains:'abcd',
-  attribution: '&copy; OpenStreetMap &copy; CARTO | מכ"ם: <a href="https://ims.gov.il">השירות המטאורולוגי</a>'
-}).addTo(map);
+const IMS_CREDIT = ' | מכ"ם: <a href="https://ims.gov.il">השירות המטאורולוגי</a>';
+const bases = {
+  'מפה רגילה (OSM)': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; OpenStreetMap' + IMS_CREDIT}),
+  'מפה בהירה (CARTO)': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {maxZoom: 12, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' + IMS_CREDIT}),
+  'לוויין (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 12, attribution: '&copy; Esri' + IMS_CREDIT}),
+  'טופוגרפית (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom: 12, attribution: '&copy; Esri' + IMS_CREDIT})
+};
+const order = Object.values(bases);
+let current = 0;
+order[0].addTo(map);
+L.control.layers(bases, null, {position: 'topleft'}).addTo(map);
+// מעבר אוטומטי למפת רקע אחרת אם הנוכחית לא נטענת
+order.forEach((layer, i) => {
+  let errors = 0, loaded = 0;
+  layer.on('tileload', () => loaded++);
+  layer.on('tileerror', () => {
+    errors++;
+    if (i === current && loaded === 0 && errors >= 4 && i + 1 < order.length) {
+      map.removeLayer(layer);
+      current = i + 1;
+      order[current].addTo(map);
+    }
+  });
+});
+map.on('baselayerchange', e => { current = order.indexOf(e.layer); });
 L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
 const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:+$('op').value}).addTo(map);
 
