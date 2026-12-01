@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>בדיקה: מכ"ם ישירות מהשירות המטאורולוגי</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.45 system-ui,"Segoe UI",Arial,sans-serif;color:#14161a}
+#map{position:absolute;inset:0}
+.box{position:absolute;z-index:1000;top:12px;right:12px;width:min(430px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;
+  background:#fff;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.2);padding:14px 16px}
+h1{font-size:17px;margin:0 0 8px}
+.t{display:flex;gap:8px;padding:6px 0;border-top:1px solid #eceff1}
+.t b{flex:none;width:22px;text-align:center}
+.t small{display:block;color:#5b6470;word-break:break-all;direction:ltr;text-align:right}
+.sum{margin-top:10px;padding:10px;border-radius:10px;background:#eef6f6;font-weight:600}
+button{margin-top:10px;height:40px;padding:0 14px;border:0;border-radius:10px;background:#0b5d63;color:#fff;font-size:15px;cursor:pointer}
+.time{direction:ltr;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="box">
+  <h1>בדיקת גישה ישירה לשירות המטאורולוגי</h1>
+  <div id="tests"></div>
+  <div class="sum" id="sum">בודק…</div>
+  <button id="again">בדוק שוב</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const IMS = 'https://ims.gov.il';
+const DIR = IMS + '/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_';
+const LATEST = IMS + '/sites/default/files/ims_data/map_images/IMSRadar4GIS.gif';
+const BOUNDS = [[29.4468656950938161, 31.7662931774178858],[34.5318966003582659, 37.864813247553009]];
+
+const map = L.map('map').setView([31.7, 35.0], 7);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; OpenStreetMap'}).addTo(map);
+L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
+const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:.75}).addTo(map);
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function row(ok, title, detail){
+  $('tests').insertAdjacentHTML('beforeend', `<div class="t"><b>${ok ? '✅' : '❌'}</b><div>${esc(title)}<small>${esc(detail||'')}</small></div></div>`);
+}
+const timeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+const img = (url, cors) => timeout(new Promise((res, rej) => {
+  const i = new Image(); if (cors) i.crossOrigin = 'anonymous';
+  i.onload = () => res(i); i.onerror = () => rej(new Error('לא נטען')); i.src = url;
+}), 15000);
+function stamp(d){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(d).map(x=>[x.type,x.value]));
+  return p.year+p.month+p.day+(p.hour==='24'?'00':p.hour)+p.minute;
+}
+
+async function run(){
+  $('tests').innerHTML = ''; $('sum').textContent = 'בודק…';
+  let frames = [];
+
+  // 1. רשימת הפריימים (JSON)
+  try {
+    const r = await timeout(fetch(IMS + '/he/radar_satellite', {cache: 'no-store'}), 15000);
+    const j = await r.json();
+    frames = (j.data.types.IMSRadar || []).map(f => IMS + f.file_name);
+    row(true, 'רשימת הפריימים (JSON) נקראה ישירות', frames.length + ' פריימים');
+  } catch(e) {
+    row(false, 'רשימת הפריימים (JSON) – נחסמה', e.message === 'timeout' ? 'אין תשובה' : 'כנראה חסימת CORS: האתר לא מרשה לדפים אחרים לקרוא את הנתונים');
+  }
+
+  // 2. התמונה האחרונה (קובץ קבוע)
+  let latestOk = false;
+  try { await img(LATEST + '?t=' + Date.now()); latestOk = true; row(true, 'התמונה האחרונה (IMSRadar4GIS.gif) נטענה', LATEST); }
+  catch(e) { row(false, 'התמונה האחרונה (IMSRadar4GIS.gif) לא נטענה', LATEST); }
+
+  // 3. פריימים לפי שעה (אם אין רשימה)
+  if (!frames.length) {
+    const now = Math.floor(Date.now() / 300000) * 300000, tries = [];
+    for (let k = 0; k <= 18; k++) tries.push(DIR + stamp(new Date(now - k * 300000)) + '_0.png');
+    const found = (await Promise.all(tries.map(u => img(u).then(() => u, () => null)))).filter(Boolean);
+    row(found.length > 0, found.length ? `פריימים לפי שעה: נמצאו ${found.length}` : 'פריימים לפי שעה: אף אחד לא נטען', found[0] || tries[0]);
+    frames = found.reverse();
+  }
+
+  // 4. האם אפשר לקרוא צבעים מהתמונה (לחלון הצף)
+  const testUrl = frames[frames.length - 1] || (latestOk ? LATEST : null);
+  if (testUrl) {
+    try { await img(testUrl + (testUrl.includes('?') ? '&' : '?') + 'c=1', true); row(true, 'קריאת צבעים מהתמונה מותרת', 'החלון הצף עם עוצמת הגשם יעבוד גם בשיטה הישירה'); }
+    catch(e) { row(false, 'קריאת צבעים מהתמונה חסומה', 'המכ"ם יוצג, אבל החלון הצף עם עוצמת הגשם לא יעבוד בשיטה הישירה'); }
+  }
+
+  // סיכום והצגה על המפה
+  if (frames.length) {
+    const last = frames[frames.length - 1], m = last.match(/_(\d{12})_/);
+    overlay.setUrl(last);
+    $('sum').innerHTML = '✅ השיטה הישירה עובדת! מוצג הפריים של <span class="time">' + (m ? m[1].slice(8,10) + ':' + m[1].slice(10,12) : '') + '</span>';
+  } else if (latestOk) {
+    overlay.setUrl(LATEST + '?t=' + Date.now());
+    $('sum').textContent = '🟡 עובד חלקית: אפשר להציג רק את התמונה האחרונה, בלי אנימציה';
+  } else {
+    $('sum').textContent = '❌ השירות המטאורולוגי חוסם גישה ישירה מהדפדפן – צריך להמשיך דרך GitHub Actions';
+  }
+}
+$('again').onclick = run;
+run();
+}
+</script>
+</body>
+</html>
