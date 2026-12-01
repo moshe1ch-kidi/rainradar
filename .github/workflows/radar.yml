@@ -2,8 +2,8 @@
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # כל 10 דקות (GitHub לפעמים מאחר בכמה דקות)
-  workflow_dispatch:          # כפתור הרצה ידני בלשונית Actions
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
   push:
     branches: [main]
 
