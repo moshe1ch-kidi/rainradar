@@ -134,22 +134,42 @@ let frames = [], idx = 0, timer = null;
 const label = s => s.slice(8,10)+':'+s.slice(10,12)+'  '+s.slice(6,8)+'/'+s.slice(4,6);
 const loadImg = f => new Promise(res=>{const i=new Image();i.onload=()=>res(f);i.onerror=()=>res(null);i.src=f.url;});
 
+// התמונות נטענות ישירות מהשירות המטאורולוגי לפי השעה (כל 5 דקות, שעתיים אחורה)
+const IMS_DIR = 'https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_';
+const HOURS_BACK = 2;
+let localCopies = {}, localUpdated = '';   // עותקים ב-GitHub Pages - רק בשביל החלון הצף
+function stampIL(d){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(d).map(x=>[x.type,x.value]));
+  return p.year+p.month+p.day+(p.hour==='24'?'00':p.hour)+p.minute;
+}
+const toMin = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +s.slice(8,10), +s.slice(10,12)) / 60000;
 async function refresh(){
   $('status').textContent = 'טוען פריימים…';
-  let list, meta;
+  // העותקים של GitHub (לא חובה - אם נכשל, רק החלון הצף מושפע)
   try {
-    const r = await fetch('frames.json?t=' + Date.now(), {cache:'no-store'});
-    meta = await r.json();
-    list = meta.frames || [];
-  } catch(e){ $('status').textContent = 'שגיאה בקריאת frames.json: ' + e.message; return; }
-  const ok = (await Promise.all(list.map(loadImg))).filter(Boolean);
-  if(!ok.length){ $('status').textContent = 'אין פריימים – בדוק את לשונית Actions'; return; }
+    const meta = await (await fetch('frames.json?t=' + Date.now(), {cache:'no-store'})).json();
+    localCopies = Object.fromEntries((meta.frames || []).map(f => [f.stamp, f.url]));
+    localUpdated = (meta.frames || []).map(f => f.stamp).sort().pop() || '';
+  } catch(e) { localCopies = {}; localUpdated = ''; }
+  // ניחוש שמות הקבצים לפי השעה וטעינה ישירה
+  const now = Math.floor(Date.now() / 300000) * 300000, tries = [];
+  for (let k = HOURS_BACK * 12; k >= 0; k--) {
+    const st = stampIL(new Date(now - k * 300000));
+    tries.push({stamp: st, url: IMS_DIR + st + '_0.png'});
+  }
+  let ok = (await Promise.all(tries.map(loadImg))).filter(Boolean);
+  // גיבוי: אם הגישה הישירה נכשלה לגמרי - משתמשים בעותקים של GitHub
+  if (!ok.length) ok = (await Promise.all(Object.entries(localCopies).sort().map(([stamp, url]) => loadImg({stamp, url})))).filter(Boolean);
+  if (!ok.length) { $('status').textContent = 'לא נמצאו פריימים'; return; }
   const wasLast = idx >= frames.length-1;
   frames = ok;
   $('slider').max = frames.length-1;
   show(wasLast || idx >= frames.length ? frames.length-1 : idx);
-  const upd = meta.updated ? new Date(meta.updated).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}) : '';
-  $('status').textContent = frames.length + ' פריימים' + (upd ? ' · עודכן ' + upd : '');
+  const last = frames[frames.length-1].stamp;
+  $('status').textContent = frames.length + ' פריימים · אחרון ' + last.slice(8,10) + ':' + last.slice(10,12);
+  const age = Math.round(toMin(stampIL(new Date())) - toMin(last));
+  $('status').style.color = age > 30 ? '#c1121f' : '';
+  if (age > 30) $('status').textContent += ' · ⚠ הנתונים ישנים (' + (age >= 120 ? Math.round(age/60) + ' שעות' : age + ' דק׳') + ')';
 }
 function show(i){
   if(!frames.length) return;
@@ -220,8 +240,15 @@ map.on('click', async e => {
     L.popup().setLatLng(e.latlng).setContent('<div class="rain-pop">מחוץ לתחום המכ"ם</div>').openOn(map);
     return;
   }
+  const t0 = label(f.stamp).split('  ')[0];
+  const localUrl = f.url.startsWith('http') ? localCopies[f.stamp] : f.url;
+  if (!localUrl) {
+    const lu = localUpdated ? ' (יש עד ' + localUpdated.slice(8,10) + ':' + localUpdated.slice(10,12) + ')' : '';
+    L.popup().setLatLng(e.latlng).setContent(`<div class="rain-pop"><div class="s">עוצמת הגשם עוד לא זמינה לפריים של ${t0}${lu}.<br>השתמש בצבעים שבמקרא, או עבור לפריים מוקדם יותר.</div></div>`).openOn(map);
+    return;
+  }
   let px;
-  try { px = await pixels(f.url); } catch(err){ return; }
+  try { px = await pixels(localUrl); } catch(err){ return; }
   // התמונה מתוחה על המפה בהיטל של המפה, לכן מחשבים את המיקום באותו היטל
   const nw = map.project(b.getNorthWest(), 0), se = map.project(b.getSouthEast(), 0), p = map.project(e.latlng, 0);
   const x = Math.floor((p.x - nw.x) / (se.x - nw.x) * px.w);
