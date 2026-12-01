@@ -21,6 +21,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #f4b400;outline-offse
 input[type=range]{flex:1;accent-color:var(--accent);height:28px;direction:ltr}
 label{font-size:13px;color:var(--muted);white-space:nowrap}
 .leaflet-image-layer{image-rendering:pixelated}
+.legend{margin-top:10px}
+.legend-title{font-size:12px;color:var(--muted);margin-bottom:3px}
+.lg-bar{display:flex;direction:ltr;height:12px;border-radius:3px;overflow:hidden;border:1px solid rgba(0,0,0,.12)}
+.lg-bar span{flex:1}
+.lg-lab{display:flex;direction:ltr;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lg-lab span{flex:1;text-align:left;white-space:nowrap}
+.lg-words{display:flex;justify-content:space-between;direction:ltr;font-size:11px;color:var(--muted);margin-top:1px}
+@media(max-width:480px){.lg-lab span:nth-child(even){visibility:hidden}}
 </style>
 </head>
 <body>
@@ -41,6 +49,12 @@ label{font-size:13px;color:var(--muted);white-space:nowrap}
     <input id="op" type="range" min="0.2" max="1" step="0.05" value="0.75">
     <label><input type="checkbox" id="live" checked> רענון אוטומטי</label>
   </div>
+  <div class="legend">
+    <div class="legend-title">עוצמת גשם (מ"מ לשעה)</div>
+    <div class="lg-bar" id="lgBar"></div>
+    <div class="lg-lab" id="lgLab"></div>
+    <div class="lg-words"><span>טפטוף</span><span>חלש</span><span>בינוני</span><span>חזק</span><span>קיצוני</span></div>
+  </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -48,6 +62,12 @@ label{font-size:13px;color:var(--muted);white-space:nowrap}
 // גבולות תמונת IMSRadar4GIS (מתוך geshem.space): [דרום, מערב], [צפון, מזרח]
 const BOUNDS = [[29.4468656950938161, 31.7662931774178858],[34.5318966003582659, 37.864813247553009]];
 const FRAME_MS = 500;
+// סרגל הצבעים של השירות המטאורולוגי: [מ"מ לשעה, צבע]
+const COLORBAR = [[0.1,'#0165ef'],[0.2,'#00c3c9'],[0.7,'#00a09b'],[1.2,'#008c4d'],[2,'#00b02c'],[4,'#01d31c'],
+  [6,'#12f218'],[9,'#7cff21'],[13,'#fefd19'],[18,'#ffcf00'],[24,'#ffa800'],[30,'#ff7d01'],[40,'#fb3f00'],
+  [50,'#e10a12'],[100,'#d00078'],[200,'#ff00fe']];
+document.getElementById('lgBar').innerHTML = COLORBAR.map(([v,c]) => `<span style="background:${c}" title="${v} מ&quot;מ/שעה"></span>`).join('');
+document.getElementById('lgLab').innerHTML = COLORBAR.map(([v]) => `<span>${v}</span>`).join('');
 const $ = id => document.getElementById(id);
 
 const map = L.map('map').setView([31.7, 35.0], 7);
