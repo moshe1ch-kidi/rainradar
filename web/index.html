@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>מכ"ם גשם – השירות המטאורולוגי</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
 :root{--ink:#14161a;--bg:#fff;--accent:#0b5d63;--muted:#5b6470}
 *{box-sizing:border-box}
@@ -34,6 +35,7 @@ label{font-size:13px;color:var(--muted);white-space:nowrap}
 .rain-pop .sw{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.2);flex:none}
 .rain-pop .s{color:#5b6470;font-size:12px;margin-top:2px}
 @media(pointer:fine){#map.leaflet-container{cursor:crosshair}}
+.notice{position:absolute;z-index:1001;top:12px;left:50%;transform:translateX(-50%);background:#14161a;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 24px)}
 </style>
 </head>
 <body>
@@ -62,6 +64,8 @@ label{font-size:13px;color:var(--muted);white-space:nowrap}
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/dist/leaflet-maplibre-gl.js"></script>
 <script>
 {
 // גבולות תמונת IMSRadar4GIS (מתוך geshem.space): [דרום, מערב], [צפון, מזרח]
@@ -77,30 +81,52 @@ const $ = id => document.getElementById(id);
 
 const map = L.map('map').setView([31.7, 35.0], 7);
 const IMS_CREDIT = ' | מכ"ם: <a href="https://ims.gov.il">השירות המטאורולוגי</a>';
-const bases = {
-  'מפה רגילה (OSM)': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; OpenStreetMap' + IMS_CREDIT}),
-  'מפה בהירה (CARTO)': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {maxZoom: 12, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' + IMS_CREDIT}),
-  'לוויין (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 12, attribution: '&copy; Esri' + IMS_CREDIT}),
-  'טופוגרפית (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom: 12, attribution: '&copy; Esri' + IMS_CREDIT})
-};
-const order = Object.values(bases);
-let current = 0;
-order[0].addTo(map);
-L.control.layers(bases, null, {position: 'topleft'}).addTo(map);
-// מעבר אוטומטי למפת רקע אחרת אם הנוכחית לא נטענת
-order.forEach((layer, i) => {
-  let errors = 0, loaded = 0;
-  layer.on('tileload', () => loaded++);
-  layer.on('tileerror', () => {
-    errors++;
-    if (i === current && loaded === 0 && errors >= 4 && i + 1 < order.length) {
-      map.removeLayer(layer);
-      current = i + 1;
-      order[current].addTo(map);
-    }
+const OFM_CREDIT = '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT;
+// תמיכה בכתב מימין לשמאל (בלי זה האותיות בעברית מופיעות הפוכות)
+try { maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js', true); } catch(e) {}
+// מחליף את כל השמות במפה לעברית, ואם אין שם עברי - לשם המקומי
+function hebrewLabels(gl){
+  const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
+  for (const layer of gl.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    const tf = gl.getLayoutProperty(layer.id, 'text-field');
+    if (tf && JSON.stringify(tf).includes('name')) gl.setLayoutProperty(layer.id, 'text-field', he);
+  }
+}
+function vectorBase(style){
+  if (!window.maplibregl || !L.maplibreGL) return null;   // הספרייה לא נטענה
+  const layer = L.maplibreGL({style: 'https://tiles.openfreemap.org/styles/' + style, attribution: OFM_CREDIT});
+  layer.on('add', () => {
+    let gl;
+    try { gl = layer.getMaplibreMap(); } catch(e) { return fallback('שגיאה ביצירת המפה: ' + e.message); }
+    if (!gl) return fallback('הדפדפן לא תומך ב-WebGL');
+    let ok = false;
+    const ready = () => { ok = true; try { hebrewLabels(gl); } catch(e) { console.warn(e); } };
+    if (gl.isStyleLoaded()) ready(); else gl.once('load', ready);
+    gl.on('error', e => { console.warn('OpenFreeMap:', e && e.error); if (!ok) fallback('השרת tiles.openfreemap.org לא נגיש'); });
+    setTimeout(() => { if (!ok && map.hasLayer(layer)) fallback('מפת העברית לא נטענה תוך 10 שניות'); }, 10000);
   });
-});
-map.on('baselayerchange', e => { current = order.indexOf(e.layer); });
+  return layer;
+}
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT});
+const heMap = vectorBase('bright');
+const bases = heMap ? {'OpenStreetMap בעברית': heMap, 'OpenStreetMap רגילה': osm} : {'OpenStreetMap רגילה': osm};
+let fellBack = false;
+function fallback(reason){
+  console.warn('מעבר למפה הרגילה:', reason);
+  if (fellBack) return;
+  if (heMap) {
+    if (!map.hasLayer(heMap)) return;
+    map.removeLayer(heMap); osm.addTo(map);
+  }
+  fellBack = true;
+  const n = document.createElement('div');
+  n.className = 'notice'; n.textContent = reason + ' – מוצגת המפה הרגילה';
+  document.body.appendChild(n); setTimeout(() => n.remove(), 12000);
+}
+(heMap || osm).addTo(map);
+if (!heMap) setTimeout(() => fallback('ספריית MapLibre לא נטענה (unpkg.com חסום?)'), 0);
+L.control.layers(bases, null, {position: 'topleft'}).addTo(map);
 L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
 const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:+$('op').value}).addTo(map);
 
