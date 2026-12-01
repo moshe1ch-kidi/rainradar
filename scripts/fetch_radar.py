@@ -94,7 +94,10 @@ def main(out_dir):
         "source": source,
         "frames": frames,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
-    shutil.copy(Path(__file__).resolve().parent.parent / "web" / "index.html", out / "index.html")
+    web = Path(__file__).resolve().parent.parent / "web"
+    for f in web.iterdir():  # כל קבצי האתר: index.html, direct.html ...
+        if f.is_file():
+            shutil.copy(f, out / f.name)
 
 
 if __name__ == "__main__":
