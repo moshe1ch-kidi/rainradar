@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מכ"ם גשם – השירות המטאורולוגי</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+:root{--ink:#14161a;--bg:#fff;--accent:#0b5d63;--muted:#5b6470}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.4 system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink)}
+#map{position:absolute;inset:0}
+.panel{position:absolute;z-index:1000;bottom:16px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 24px));
+  background:var(--bg);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:12px 14px}
+.row{display:flex;align-items:center;gap:10px}
+.time{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
+.status{color:var(--muted);font-size:13px;margin-inline-start:auto}
+button{min-width:44px;height:44px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:18px;cursor:pointer}
+button.ghost{background:#eef2f3;color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid #f4b400;outline-offset:2px}
+input[type=range]{flex:1;accent-color:var(--accent);height:28px;direction:ltr}
+label{font-size:13px;color:var(--muted);white-space:nowrap}
+.leaflet-image-layer{image-rendering:pixelated}
+.legend{margin-top:10px}
+.legend-title{font-size:12px;color:var(--muted);margin-bottom:3px}
+.lg-bar{display:flex;direction:ltr;height:12px;border-radius:3px;overflow:hidden;border:1px solid rgba(0,0,0,.12)}
+.lg-bar span{flex:1}
+.lg-lab{display:flex;direction:ltr;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lg-lab span{flex:1;text-align:left;white-space:nowrap}
+.lg-words{display:flex;justify-content:space-between;direction:ltr;font-size:11px;color:var(--muted);margin-top:1px}
+@media(max-width:480px){.lg-lab span:nth-child(even){visibility:hidden}}
+.rain-pop{direction:rtl;font:14px/1.4 system-ui,"Segoe UI",Arial,sans-serif;min-width:150px}
+.rain-pop .v{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700}
+.rain-pop .sw{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.2);flex:none}
+.rain-pop .s{color:#5b6470;font-size:12px;margin-top:2px}
+@media(pointer:fine){#map.leaflet-container{cursor:crosshair}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <div class="row">
+    <button id="play" aria-label="הפעל/עצור">▶</button>
+    <button id="prev" class="ghost" aria-label="פריים קודם">›</button>
+    <button id="next" class="ghost" aria-label="פריים הבא">‹</button>
+    <div class="time" id="time">--:--</div>
+    <div class="status" id="status">טוען פריימים…</div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="slider" type="range" min="0" max="0" value="0" aria-label="ציר זמן">
+  </div>
+  <div class="row">
+    <label for="op">שקיפות</label>
+    <input id="op" type="range" min="0.2" max="1" step="0.05" value="0.75">
+    <label><input type="checkbox" id="live" checked> רענון אוטומטי</label>
+  </div>
+  <div class="legend">
+    <div class="legend-title">עוצמת גשם (מ"מ לשעה)</div>
+    <div class="lg-bar" id="lgBar"></div>
+    <div class="lg-lab" id="lgLab"></div>
+    <div class="lg-words"><span>טפטוף</span><span>חלש</span><span>בינוני</span><span>חזק</span><span>קיצוני</span></div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/dist/leaflet-maplibre-gl.js"></script>
+<script>
+{
+// גבולות תמונת IMSRadar4GIS (מתוך geshem.space): [דרום, מערב], [צפון, מזרח]
+const BOUNDS = [[29.4468656950938161, 31.7662931774178858],[34.5318966003582659, 37.864813247553009]];
+const FRAME_MS = 500;
+// סרגל הצבעים של השירות המטאורולוגי: [מ"מ לשעה, צבע]
+const COLORBAR = [[0.1,'#0165ef'],[0.2,'#00c3c9'],[0.7,'#00a09b'],[1.2,'#008c4d'],[2,'#00b02c'],[4,'#01d31c'],
+  [6,'#12f218'],[9,'#7cff21'],[13,'#fefd19'],[18,'#ffcf00'],[24,'#ffa800'],[30,'#ff7d01'],[40,'#fb3f00'],
+  [50,'#e10a12'],[100,'#d00078'],[200,'#ff00fe']];
+document.getElementById('lgBar').innerHTML = COLORBAR.map(([v,c]) => `<span style="background:${c}" title="${v} מ&quot;מ/שעה"></span>`).join('');
+document.getElementById('lgLab').innerHTML = COLORBAR.map(([v]) => `<span>${v}</span>`).join('');
+const $ = id => document.getElementById(id);
+
+const map = L.map('map').setView([31.7, 35.0], 7);
+const IMS_CREDIT = ' | מכ"ם: <a href="https://ims.gov.il">השירות המטאורולוגי</a>';
+const OFM_CREDIT = '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT;
+// תמיכה בכתב מימין לשמאל (בלי זה האותיות בעברית מופיעות הפוכות)
+try { maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js', true); } catch(e) {}
+// מחליף את כל השמות במפה לעברית, ואם אין שם עברי - לשם המקומי
+function hebrewLabels(gl){
+  const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
+  for (const layer of gl.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    const tf = gl.getLayoutProperty(layer.id, 'text-field');
+    if (tf && JSON.stringify(tf).includes('name')) gl.setLayoutProperty(layer.id, 'text-field', he);
+  }
+}
+function vectorBase(style){
+  const layer = L.maplibreGL({style: 'https://tiles.openfreemap.org/styles/' + style, attribution: OFM_CREDIT});
+  layer.on('add', () => {
+    const gl = layer.getMaplibreMap();
+    if (gl.isStyleLoaded()) hebrewLabels(gl); else gl.once('load', () => hebrewLabels(gl));
+  });
+  return layer;
+}
+const bases = {
+  'OpenStreetMap בעברית': vectorBase('bright'),
+  'OpenStreetMap רגילה': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT})
+};
+bases['OpenStreetMap בעברית'].addTo(map);
+L.control.layers(bases, null, {position: 'topleft'}).addTo(map);
+L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
+const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:+$('op').value}).addTo(map);
+
+let frames = [], idx = 0, timer = null;
+const label = s => s.slice(8,10)+':'+s.slice(10,12)+'  '+s.slice(6,8)+'/'+s.slice(4,6);
+const loadImg = f => new Promise(res=>{const i=new Image();i.onload=()=>res(f);i.onerror=()=>res(null);i.src=f.url;});
+
+async function refresh(){
+  $('status').textContent = 'טוען פריימים…';
+  let list, meta;
+  try {
+    const r = await fetch('frames.json?t=' + Date.now(), {cache:'no-store'});
+    meta = await r.json();
+    list = meta.frames || [];
+  } catch(e){ $('status').textContent = 'שגיאה בקריאת frames.json: ' + e.message; return; }
+  const ok = (await Promise.all(list.map(loadImg))).filter(Boolean);
+  if(!ok.length){ $('status').textContent = 'אין פריימים – בדוק את לשונית Actions'; return; }
+  const wasLast = idx >= frames.length-1;
+  frames = ok;
+  $('slider').max = frames.length-1;
+  show(wasLast || idx >= frames.length ? frames.length-1 : idx);
+  const upd = meta.updated ? new Date(meta.updated).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}) : '';
+  $('status').textContent = frames.length + ' פריימים' + (upd ? ' · עודכן ' + upd : '');
+}
+function show(i){
+  if(!frames.length) return;
+  idx = (i + frames.length) % frames.length;
+  overlay.setUrl(frames[idx].url);
+  $('slider').value = idx;
+  $('time').textContent = label(frames[idx].stamp);
+}
+function play(on){
+  clearInterval(timer); timer = null;
+  if(on) timer = setInterval(()=>show(idx+1), FRAME_MS);
+  $('play').textContent = on ? '❚❚' : '▶';
+}
+$('play').onclick = () => play(!timer);
+$('prev').onclick = () => { play(false); show(idx-1); };
+$('next').onclick = () => { play(false); show(idx+1); };
+$('slider').oninput = e => { play(false); show(+e.target.value); };
+$('op').oninput = e => overlay.setOpacity(+e.target.value);
+document.addEventListener('keydown', e => {
+  if(e.key==='ArrowLeft'){ play(false); show(idx+1); }
+  if(e.key==='ArrowRight'){ play(false); show(idx-1); }
+  if(e.key===' '){ e.preventDefault(); play(!timer); }
+});
+// ---- לחיצה על המפה: עוצמת הגשם בנקודה (רק במחשב, לא בטלפון) ----
+const DESKTOP = window.matchMedia('(pointer: fine) and (min-width: 601px)');
+const RGB = COLORBAR.map(([v, c]) => [v, c, parseInt(c.slice(1,3),16), parseInt(c.slice(3,5),16), parseInt(c.slice(5,7),16)]);
+const pixCache = new Map();
+function pixels(url){
+  if(pixCache.has(url)) return pixCache.get(url);
+  const p = new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext('2d', {willReadFrequently: true});
+      ctx.drawImage(img, 0, 0);
+      res({w: c.width, h: c.height, data: ctx.getImageData(0, 0, c.width, c.height).data});
+    };
+    img.onerror = rej;
+    img.src = url;
+  });
+  pixCache.set(url, p);
+  if(pixCache.size > 40) pixCache.delete(pixCache.keys().next().value);
+  return p;
+}
+function word(v){ return v < 1 ? 'טפטוף' : v < 4 ? 'גשם חלש' : v < 13 ? 'גשם בינוני' : v < 40 ? 'גשם חזק' : 'גשם קיצוני'; }
+function rainAt(px){
+  // מחפש בסביבה של 2 פיקסלים כדי שלחיצה על קצה של כתם צבע עדיין תעבוד
+  let best = null;
+  for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++){
+    const x = px.x + dx, y = px.y + dy;
+    if(x < 0 || y < 0 || x >= px.w || y >= px.h) continue;
+    const i = (y * px.w + x) * 4, d = px.data;
+    if(d[i+3] < 40) continue;
+    let bi = -1, bd = 1e9;
+    RGB.forEach((c, k) => { const e = (d[i]-c[2])**2 + (d[i+1]-c[3])**2 + (d[i+2]-c[4])**2; if(e < bd){ bd = e; bi = k; } });
+    if(bd > 45*45) continue;
+    const dist = dx*dx + dy*dy;
+    if(!best || dist < best.dist || (dist === best.dist && bi > best.k)) best = {k: bi, dist};
+  }
+  return best ? best.k : -1;
+}
+map.on('click', async e => {
+  if(!DESKTOP.matches || !frames.length) return;
+  const f = frames[idx];
+  const b = L.latLngBounds(BOUNDS);
+  if(!b.contains(e.latlng)){
+    L.popup().setLatLng(e.latlng).setContent('<div class="rain-pop">מחוץ לתחום המכ"ם</div>').openOn(map);
+    return;
+  }
+  let px;
+  try { px = await pixels(f.url); } catch(err){ return; }
+  // התמונה מתוחה על המפה בהיטל של המפה, לכן מחשבים את המיקום באותו היטל
+  const nw = map.project(b.getNorthWest(), 0), se = map.project(b.getSouthEast(), 0), p = map.project(e.latlng, 0);
+  const x = Math.floor((p.x - nw.x) / (se.x - nw.x) * px.w);
+  const y = Math.floor((p.y - nw.y) / (se.y - nw.y) * px.h);
+  const k = rainAt({...px, x, y});
+  const t = label(f.stamp).split('  ')[0];
+  let html;
+  if(k < 0){
+    html = `<div class="rain-pop"><div class="v">אין גשם</div><div class="s">בשעה ${t}</div></div>`;
+  } else {
+    const [v, c] = COLORBAR[k], next = COLORBAR[k+1];
+    const range = next ? `${v}–${next[0]}` : `מעל ${v}`;
+    html = `<div class="rain-pop"><div class="v"><span class="sw" style="background:${c}"></span>${range} מ"מ/שעה</div>` +
+           `<div class="s">${word(v)} · בשעה ${t}</div></div>`;
+  }
+  L.popup({closeButton: true, autoPan: false}).setLatLng(e.latlng).setContent(html).openOn(map);
+});
+
+setInterval(()=>{ if($('live').checked) refresh(); }, 5*60e3);
+refresh();
+}
+</script>
+</body>
+</html>
