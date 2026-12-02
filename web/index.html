@@ -9,7 +9,6 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b5d63">
-<meta name="app-version" content="__BUILD__">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
@@ -310,26 +309,11 @@ $('live').onclick = () => { if (live) openSheet('sh-live'); else setLive(true); 
 $('liveKeep').onclick = () => openSheet(null);
 $('liveOff').onclick = () => { openSheet(null); setLive(false); };
 $('liveOn').onclick = () => setLive(true);
-$('reload').onclick = () => location.replace('./?v=' + Date.now());
+$('reload').onclick = () => location.reload();
 // כשחוזרים לאפליקציה (אחרי שהייתה ברקע) - מרעננים מיד, כי הטלפון מקפיא טיימרים ברקע
 function wake(){
   if (document.visibilityState === 'visible' && live && Date.now() - lastRefresh > 60e3) { refresh(); refreshClouds(); }
 }
-// ---- עדכון אוטומטי לגרסה חדשה של האפליקציה ----
-// GitHub Actions כותב לכאן את מספר הגרסה; אם בשרת יש מספר אחר - טוענים את הגרסה החדשה, בלי מטמון
-const APP_VERSION = document.querySelector('meta[name=app-version]').content;
-const PLACEHOLDER = '__' + 'BUILD__';   // כתוב בחלקים כדי ש-GitHub Actions לא יחליף גם אותו
-async function checkVersion(){
-  if (APP_VERSION === PLACEHOLDER) return;            // קובץ מקומי, לא מהאתר
-  try {
-    const html = await (await fetch('./?check=' + Date.now(), {cache: 'no-store'})).text();
-    const m = html.match(/name="app-version" content="([^"]+)"/);
-    if (m && m[1] !== PLACEHOLDER && m[1] !== APP_VERSION) location.replace('./?v=' + m[1]);
-  } catch(e) {}
-}
-checkVersion();
-setInterval(checkVersion, 5 * 60e3);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('pageshow', wake);
 window.addEventListener('focus', wake);
