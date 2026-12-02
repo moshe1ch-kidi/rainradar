@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0e7c84"/>
+      <stop offset="1" stop-color="#073b45"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.42" cy="0.55" r="0.5">
+      <stop offset="0" stop-color="#2fd4c4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2fd4c4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sweep" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#7cffd9" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7cffd9" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bfe9ff"/>
+      <stop offset="1" stop-color="#2f8cff"/>
+    </linearGradient>
+    <clipPath id="disc"><circle cx="216" cy="282" r="170"/></clipPath>
+  </defs>
+
+  <!-- רקע -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#glow)"/>
+
+  <!-- מסך המכ"ם -->
+  <circle cx="216" cy="282" r="170" fill="#062f37" stroke="#7cffd9" stroke-opacity="0.9" stroke-width="10"/>
+  <g clip-path="url(#disc)">
+    <!-- כתמי גשם על המכ"ם -->
+    <ellipse cx="150" cy="232" rx="46" ry="30" fill="#01d31c" opacity="0.85" transform="rotate(-20 150 232)"/>
+    <ellipse cx="160" cy="238" rx="22" ry="14" fill="#fefd19" transform="rotate(-20 160 238)"/>
+    <ellipse cx="164" cy="240" rx="8" ry="6" fill="#ff7d01"/>
+    <ellipse cx="262" cy="350" rx="34" ry="20" fill="#00c3c9" opacity="0.9" transform="rotate(15 262 350)"/>
+    <!-- קרן הסריקה -->
+    <path d="M216 282 L216 112 A170 170 0 0 1 362 196 Z" fill="url(#sweep)"/>
+  </g>
+  <!-- טבעות וצלב -->
+  <g fill="none" stroke="#7cffd9" stroke-opacity="0.55" stroke-width="5">
+    <circle cx="216" cy="282" r="113"/>
+    <circle cx="216" cy="282" r="57"/>
+    <line x1="46" y1="282" x2="386" y2="282"/>
+    <line x1="216" y1="112" x2="216" y2="452"/>
+  </g>
+  <line x1="216" y1="282" x2="216" y2="112" stroke="#d9fff4" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="216" cy="282" r="14" fill="#d9fff4"/>
+
+  <!-- טיפות גשם -->
+  <g stroke="#073b45" stroke-width="8" stroke-linejoin="round">
+    <path d="M392 58 C392 58 438 112 438 140 A46 46 0 0 1 346 140 C346 112 392 58 392 58 Z" fill="url(#drop)"/>
+    <path d="M440 214 C440 214 470 250 470 268 A30 30 0 0 1 410 268 C410 250 440 214 440 214 Z" fill="url(#drop)"/>
+    <path d="M356 228 C356 228 376 252 376 264 A20 20 0 0 1 336 264 C336 252 356 228 356 228 Z" fill="url(#drop)"/>
+  </g>
+  <!-- הברקה בטיפה הגדולה -->
+  <path d="M374 124 A22 22 0 0 0 380 150" fill="none" stroke="#ffffff" stroke-opacity="0.85" stroke-width="7" stroke-linecap="round"/>
+</svg>
