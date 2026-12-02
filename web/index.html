@@ -16,19 +16,38 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font:15px/1.4 system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink)}
 #map{position:absolute;inset:0}
-.panel{position:absolute;z-index:1000;bottom:16px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 24px));
-  background:var(--bg);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:12px 14px}
-.row{display:flex;align-items:center;gap:10px}
-.time{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
-.status{color:var(--muted);font-size:13px;margin-inline-start:auto}
-button{min-width:44px;height:44px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:18px;cursor:pointer}
-button.ghost{background:#eef2f3;color:var(--ink)}
+/* ---- פס כלים בתחתית ---- */
+.dock{position:absolute;z-index:1000;bottom:10px;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 16px))}
+.bar{display:flex;align-items:center;gap:4px;background:var(--bg);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.2);padding:6px}
+.ib{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:var(--accent);cursor:pointer;display:grid;place-items:center;padding:0}
+.ib svg{width:24px;height:24px}
+.ib:hover{background:#eef2f3}
+.ib.on,.ib[aria-pressed=true]{background:#dff0ef}
+.ib[aria-pressed=false]{color:#9aa3ab}
+.ib.main{background:var(--accent);color:#fff}
+.ib.main:hover{background:#094d52}
+.tbtn{flex:1;height:44px;border:0;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;color:var(--ink)}
+.tbtn:hover{background:#eef2f3}
+#time{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
+#dot{width:10px;height:10px;border-radius:50%;background:#9aa3ab;flex:none}
+#dot.fresh{background:#1f9d55}#dot.stale{background:#c1121f}
 button:focus-visible,input:focus-visible{outline:3px solid #f4b400;outline-offset:2px}
-input[type=range]{flex:1;accent-color:var(--accent);height:28px;direction:ltr}
-label{font-size:13px;color:var(--muted);white-space:nowrap}
+/* קו זמן דק, תמיד גלוי */
+.scrub{display:block;width:calc(100% - 28px);margin:0 auto 4px;height:16px;direction:ltr;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.scrub::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.scrub::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.scrub::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--accent);border:2px solid #fff}
+.scrub::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid #fff}
+/* חלונות שנפתחים מעל הפס */
+.sheet{position:absolute;bottom:calc(100% + 8px);left:0;right:0;background:var(--bg);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.2);padding:12px 14px}
+.sheet[hidden]{display:none}
+.sheet h3{margin:0 0 8px;font-size:14px;color:var(--muted);font-weight:600}
+.row{display:flex;align-items:center;gap:10px}
+.status{color:var(--muted);font-size:13px;margin-top:6px}
+input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:ltr}
+.leaflet-bottom{bottom:84px}
+@media(max-width:600px){.leaflet-bottom{bottom:80px}.leaflet-control-attribution{font-size:9px}}
 .leaflet-image-layer{image-rendering:pixelated}
-.legend{margin-top:10px}
-.legend-title{font-size:12px;color:var(--muted);margin-bottom:3px}
 .lg-bar{display:flex;direction:ltr;height:12px;border-radius:3px;overflow:hidden;border:1px solid rgba(0,0,0,.12)}
 .lg-bar span{flex:1}
 .lg-lab{display:flex;direction:ltr;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -45,27 +64,42 @@ label{font-size:13px;color:var(--muted);white-space:nowrap}
 </head>
 <body>
 <div id="map"></div>
-<div class="panel">
-  <div class="row">
-    <button id="play" aria-label="הפעל/עצור">▶</button>
-    <button id="prev" class="ghost" aria-label="פריים קודם">›</button>
-    <button id="next" class="ghost" aria-label="פריים הבא">‹</button>
-    <div class="time" id="time">--:--</div>
+<div class="dock" id="dock">
+  <!-- חלונות -->
+  <div class="sheet" id="sh-time" hidden>
+    <h3>ציר זמן</h3>
+    <div class="row">
+      <button class="ib" id="prev" aria-label="פריים קודם"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <input id="slider" class="full" type="range" min="0" max="0" value="0" aria-label="ציר זמן">
+      <button class="ib" id="next" aria-label="פריים הבא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+    </div>
     <div class="status" id="status">טוען פריימים…</div>
   </div>
-  <div class="row" style="margin-top:8px">
-    <input id="slider" type="range" min="0" max="0" value="0" aria-label="ציר זמן">
+  <div class="sheet" id="sh-op" hidden>
+    <h3>שקיפות המכ"ם</h3>
+    <input id="op" class="full" type="range" min="0.2" max="1" step="0.05" value="0.75" aria-label="שקיפות" style="width:100%">
   </div>
-  <div class="row">
-    <label for="op">שקיפות</label>
-    <input id="op" type="range" min="0.2" max="1" step="0.05" value="0.75">
-    <label><input type="checkbox" id="live" checked> רענון אוטומטי</label>
-  </div>
-  <div class="legend">
-    <div class="legend-title">עוצמת גשם (מ"מ לשעה)</div>
+  <div class="sheet" id="sh-legend" hidden>
+    <h3>עוצמת גשם (מ"מ לשעה)</h3>
     <div class="lg-bar" id="lgBar"></div>
     <div class="lg-lab" id="lgLab"></div>
     <div class="lg-words"><span>טפטוף</span><span>חלש</span><span>בינוני</span><span>חזק</span><span>קיצוני</span></div>
+  </div>
+  <div class="sheet" id="sh-install" hidden>
+    <h3>התקנה באייפון</h3>
+    <div>1. לוחצים על כפתור השיתוף <svg style="width:18px;height:18px;vertical-align:-3px;color:#0b5d63" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> בתחתית או בראש המסך.<br>2. בוחרים <b>"הוסף למסך הבית"</b>.<br>3. לוחצים <b>"הוסף"</b>.</div>
+  </div>
+  <!-- קו זמן דק -->
+  <input id="scrub" class="scrub" type="range" min="0" max="0" value="0" aria-label="ציר זמן">
+  <!-- הפס -->
+  <div class="bar" role="toolbar" aria-label="כלי המכ&quot;ם">
+    <button class="ib main" id="play" aria-label="הפעל/עצור"></button>
+    <button class="tbtn" data-sheet="sh-time" aria-label="השעה של הפריים"><span id="time">--:--</span><i id="dot"></i></button>
+    <button class="ib" data-sheet="sh-time" title="ציר זמן" aria-label="ציר זמן"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+    <button class="ib" data-sheet="sh-op" title="שקיפות" aria-label="שקיפות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+    <button class="ib" data-sheet="sh-legend" title="מקרא" aria-label="מקרא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="4" height="4" rx="1" fill="#01d31c" stroke="none"/><rect x="3" y="10" width="4" height="4" rx="1" fill="#fefd19" stroke="none"/><rect x="3" y="16" width="4" height="4" rx="1" fill="#e10a12" stroke="none"/><path d="M10 6h11M10 12h11M10 18h11"/></svg></button>
+    <button class="ib" id="live" aria-pressed="true" title="רענון אוטומטי" aria-label="רענון אוטומטי"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+    <button class="ib" id="install" hidden title="התקנת האפליקציה" aria-label="התקנת האפליקציה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></button>
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -185,32 +219,63 @@ async function refresh(){
   if (!ok.length) { $('status').textContent = 'לא נמצאו פריימים'; return; }
   const wasLast = idx >= frames.length-1;
   frames = ok;
-  $('slider').max = frames.length-1;
+  $('slider').max = $('scrub').max = frames.length-1;
   show(wasLast || idx >= frames.length ? frames.length-1 : idx);
   const last = frames[frames.length-1].stamp;
   $('status').textContent = frames.length + ' פריימים · אחרון ' + last.slice(8,10) + ':' + last.slice(10,12);
   const age = Math.round(toMin(stampIL(new Date())) - toMin(last));
   $('status').style.color = age > 30 ? '#c1121f' : '';
+  $('dot').className = age > 30 ? 'stale' : 'fresh';
+  $('dot').title = $('status').textContent;
   if (age > 30) $('status').textContent += ' · ⚠ הנתונים ישנים (' + (age >= 120 ? Math.round(age/60) + ' שעות' : age + ' דק׳') + ')';
+  $('dot').title = $('status').textContent;
 }
 function show(i){
   if(!frames.length) return;
   idx = (i + frames.length) % frames.length;
   overlay.setUrl(frames[idx].url);
-  $('slider').value = idx;
+  $('slider').value = $('scrub').value = idx;
   $('time').textContent = label(frames[idx].stamp);
 }
 function play(on){
   clearInterval(timer); timer = null;
   if(on) timer = setInterval(()=>show(idx+1), FRAME_MS);
-  $('play').textContent = on ? '❚❚' : '▶';
+  $('play').innerHTML = on ? ICON_PAUSE : ICON_PLAY;
 }
+const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>';
+$('play').innerHTML = ICON_PLAY;
 $('play').onclick = () => play(!timer);
+$('scrub').oninput = e => { play(false); show(+e.target.value); };
+// ---- חלונות הפס: רק אחד פתוח בכל רגע ----
+function openSheet(id){
+  document.querySelectorAll('.sheet').forEach(sh => { sh.hidden = sh.id !== id || !sh.hidden; });
+  document.querySelectorAll('[data-sheet]').forEach(btn => btn.classList.toggle('on', !!id && btn.dataset.sheet === id && !$(id).hidden));
+}
+document.querySelectorAll('[data-sheet]').forEach(btn => btn.onclick = () => openSheet(btn.dataset.sheet));
+document.addEventListener('pointerdown', e => { if (!$('dock').contains(e.target)) openSheet(null); });
+// ---- רענון אוטומטי ----
+let live = true;
+$('live').onclick = () => { live = !live; $('live').setAttribute('aria-pressed', live); if (live) refresh(); };
+// ---- התקנה ----
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!standalone) $('install').hidden = false; });
+window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+if (isIOS && !standalone) $('install').hidden = false;
+$('install').onclick = async () => {
+  if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch(e) {} installEvt = null; $('install').hidden = true; }
+  else openSheet('sh-install');
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('prev').onclick = () => { play(false); show(idx-1); };
 $('next').onclick = () => { play(false); show(idx+1); };
 $('slider').oninput = e => { play(false); show(+e.target.value); };
 $('op').oninput = e => overlay.setOpacity(+e.target.value);
 document.addEventListener('keydown', e => {
+  if(e.key==='Escape') openSheet(null);
+  if(e.target.tagName === 'INPUT') return;
   if(e.key==='ArrowLeft'){ play(false); show(idx+1); }
   if(e.key==='ArrowRight'){ play(false); show(idx-1); }
   if(e.key===' '){ e.preventDefault(); play(!timer); }
@@ -294,7 +359,7 @@ map.on('click', async e => {
   L.popup({closeButton: true, autoPan: false}).setLatLng(e.latlng).setContent(html).openOn(map);
 });
 
-setInterval(()=>{ if($('live').checked) refresh(); }, 5*60e3);
+setInterval(()=>{ if(live) refresh(); }, 5*60e3);
 refresh();
 }
 </script>
