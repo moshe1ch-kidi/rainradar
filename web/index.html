@@ -83,6 +83,7 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
       <button class="ib" id="next" aria-label="פריים הבא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
     </div>
     <div class="status" id="status">טוען פריימים…</div>
+    <button class="btn warn" id="reload" style="margin-top:10px;color:var(--accent)">טען מחדש את האפליקציה</button>
   </div>
   <div class="sheet" id="sh-op" hidden>
     <div class="sh-head"><h3>שקיפות המכ"ם</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
@@ -308,6 +309,7 @@ $('live').onclick = () => { if (live) openSheet('sh-live'); else setLive(true); 
 $('liveKeep').onclick = () => openSheet(null);
 $('liveOff').onclick = () => { openSheet(null); setLive(false); };
 $('liveOn').onclick = () => setLive(true);
+$('reload').onclick = () => location.reload();
 // כשחוזרים לאפליקציה (אחרי שהייתה ברקע) - מרעננים מיד, כי הטלפון מקפיא טיימרים ברקע
 function wake(){
   if (document.visibilityState === 'visible' && live && Date.now() - lastRefresh > 60e3) { refresh(); refreshClouds(); }
