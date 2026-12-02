@@ -12,6 +12,7 @@ import ssl
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -29,16 +30,16 @@ HEADERS = {
 CTX = ssl.create_default_context()
 
 
-def fetch(url, retries=3):
+def fetch(url, retries=2, timeout=10):
     last = None
     for i in range(retries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=30, context=CTX) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
                 return r.read()
         except Exception as e:  # noqa: BLE001
             last = e
-            time.sleep(2 * (i + 1))
+            time.sleep(1)
     raise last
 
 
@@ -72,22 +73,27 @@ def main(out_dir):
         print(f"manifest failed ({e}); falling back to time-based names")
         names, source = names_by_time(), "time"
 
-    frames = []
-    for name in names:
+    def download(name):
         m = NAME_RE.search(name)
         if not m:
-            continue
+            return None
         try:
-            (radar / name).write_bytes(fetch(IMG_DIR + name, retries=1 if source == "time" else 3))
-            frames.append({"stamp": m.group(1), "url": "radar/" + name})
+            (radar / name).write_bytes(fetch(IMG_DIR + name, retries=1 if source == "time" else 2))
+            return {"stamp": m.group(1), "url": "radar/" + name}
         except Exception as e:  # noqa: BLE001
             print(f"  skip {name}: {e}")
+            return None
+
+    # הורדה במקביל, כדי ששרת איטי לא יעכב את כל ההרצה
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        frames = [f for f in pool.map(download, names) if f]
 
     frames.sort(key=lambda f: f["stamp"])
     print(f"downloaded {len(frames)} frames (source: {source})")
     if not frames:
-        # נכשל בכוונה: כך GitHub Pages משאיר את הגרסה הקודמת באוויר
-        sys.exit("No radar frames downloaded")
+        # לא נכשלים: האתר עצמו (index.html וכו') מתפרסם בכל מקרה.
+        # הדף טוען את המכ"ם ישירות מהשירות המטאורולוגי, רק החלון הצף צריך את העותקים.
+        print("WARNING: no radar frames downloaded - publishing the site without copies")
 
     (out / "frames.json").write_text(json.dumps({
         "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
