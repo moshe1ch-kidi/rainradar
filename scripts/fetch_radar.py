@@ -6,6 +6,7 @@
 תוצאה:  <פלט>/index.html, <פלט>/frames.json, <פלט>/radar/*.png
 """
 import json
+import os
 import re
 import shutil
 import ssl
@@ -101,8 +102,14 @@ def main(out_dir):
         "frames": frames,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     web = Path(__file__).resolve().parent.parent / "web"
+    # מספר גרסה = ה-commit הנוכחי. משתנה רק כשמעלים קובץ חדש לריפו, לא בכל הרצה
+    version = os.environ.get("GITHUB_SHA", "local")[:7]
     for f in web.iterdir():  # כל קבצי האתר: index.html, direct.html ...
-        if f.is_file():
+        if not f.is_file():
+            continue
+        if f.suffix == ".html":
+            (out / f.name).write_text(f.read_text(encoding="utf-8").replace("__BUILD__", version), encoding="utf-8")
+        else:
             shutil.copy(f, out / f.name)
 
 
