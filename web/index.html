@@ -41,7 +41,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #f4b400;outline-offse
 /* חלונות שנפתחים מעל הפס */
 .sheet{position:absolute;bottom:calc(100% + 8px);left:0;right:0;background:var(--bg);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.2);padding:12px 14px}
 .sheet[hidden]{display:none}
-.sheet h3{margin:0 0 8px;font-size:14px;color:var(--muted);font-weight:600}
+.sheet h3{margin:0;font-size:14px;color:var(--muted);font-weight:600}
+.sh-head{display:flex;align-items:center;justify-content:space-between;margin:-4px -6px 6px 0}
+.x{width:40px;height:40px;border:0;border-radius:10px;background:#eef2f3;color:var(--ink);font-size:18px;line-height:1;cursor:pointer;flex:none}
+.x:hover{background:#dde3e6}
 .row{display:flex;align-items:center;gap:10px}
 .status{color:var(--muted);font-size:13px;margin-top:6px}
 input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:ltr}
@@ -67,7 +70,7 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 <div class="dock" id="dock">
   <!-- חלונות -->
   <div class="sheet" id="sh-time" hidden>
-    <h3>ציר זמן</h3>
+    <div class="sh-head"><h3>ציר זמן</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
     <div class="row">
       <button class="ib" id="prev" aria-label="פריים קודם"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       <input id="slider" class="full" type="range" min="0" max="0" value="0" aria-label="ציר זמן">
@@ -76,17 +79,17 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
     <div class="status" id="status">טוען פריימים…</div>
   </div>
   <div class="sheet" id="sh-op" hidden>
-    <h3>שקיפות המכ"ם</h3>
+    <div class="sh-head"><h3>שקיפות המכ"ם</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
     <input id="op" class="full" type="range" min="0.2" max="1" step="0.05" value="0.75" aria-label="שקיפות" style="width:100%">
   </div>
   <div class="sheet" id="sh-legend" hidden>
-    <h3>עוצמת גשם (מ"מ לשעה)</h3>
+    <div class="sh-head"><h3>עוצמת גשם (מ"מ לשעה)</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
     <div class="lg-bar" id="lgBar"></div>
     <div class="lg-lab" id="lgLab"></div>
     <div class="lg-words"><span>טפטוף</span><span>חלש</span><span>בינוני</span><span>חזק</span><span>קיצוני</span></div>
   </div>
   <div class="sheet" id="sh-install" hidden>
-    <h3>התקנה באייפון</h3>
+    <div class="sh-head"><h3>התקנה באייפון</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
     <div>1. לוחצים על כפתור השיתוף <svg style="width:18px;height:18px;vertical-align:-3px;color:#0b5d63" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> בתחתית או בראש המסך.<br>2. בוחרים <b>"הוסף למסך הבית"</b>.<br>3. לוחצים <b>"הוסף"</b>.</div>
   </div>
   <!-- קו זמן דק -->
