@@ -62,11 +62,17 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 .rain-pop .sw{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.2);flex:none}
 .rain-pop .s{color:#5b6470;font-size:12px;margin-top:2px}
 @media(pointer:fine){#map.leaflet-container{cursor:crosshair}}
+.btn{height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:15px;cursor:pointer}
+.btn.warn{background:#eef2f3;color:#c1121f}
+.offbar{position:absolute;z-index:1002;top:60px;left:50%;transform:translateX(-50%);background:#c1121f;color:#fff;padding:8px 8px 8px 14px;border-radius:10px;font-size:14px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px)}
+.offbar[hidden]{display:none}
+.offbar button{height:34px;border:0;border-radius:8px;background:#fff;color:#c1121f;font-weight:700;padding:0 12px;cursor:pointer;flex:none}
 .notice{position:absolute;z-index:1001;top:12px;left:50%;transform:translateX(-50%);background:#14161a;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 24px)}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div class="offbar" id="offbar" hidden><span>⚠ הרענון האוטומטי כבוי – המפה לא מתעדכנת</span><button id="liveOn">הפעל</button></div>
 <div class="dock" id="dock">
   <!-- חלונות -->
   <div class="sheet" id="sh-time" hidden>
@@ -87,6 +93,14 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
     <div class="lg-bar" id="lgBar"></div>
     <div class="lg-lab" id="lgLab"></div>
     <div class="lg-words"><span>טפטוף</span><span>חלש</span><span>בינוני</span><span>חזק</span><span>קיצוני</span></div>
+  </div>
+  <div class="sheet" id="sh-live" hidden>
+    <div class="sh-head"><h3>לכבות את הרענון האוטומטי?</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
+    <div>כשהרענון כבוי, המפה <b>לא תציג גשם חדש</b> ותישאר עם הפריימים שכבר נטענו. כדאי לכבות רק כדי לבחון בשקט רגע מסוים.</div>
+    <div class="row" style="margin-top:12px;justify-content:flex-start">
+      <button class="btn" id="liveKeep">השאר דלוק</button>
+      <button class="btn warn" id="liveOff">כבה בכל זאת</button>
+    </div>
   </div>
   <div class="sheet" id="sh-install" hidden>
     <div class="sh-head"><h3>התקנה באייפון</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
@@ -184,8 +198,30 @@ const clouds = {
   'עננים – אינפרא-אדום (Meteosat)': cloudLayer('mtg_fd:ir105_hrfi')
 };
 L.control.layers(bases, clouds, {position: 'topleft', collapsed: true}).addTo(map);
+// הודעה על המסך (נעלמת אחרי 10 שניות)
+function notify(text){
+  const n = document.createElement('div');
+  n.className = 'notice'; n.textContent = text;
+  document.body.appendChild(n); setTimeout(() => n.remove(), 10000);
+}
+// בדיקה: אם שכבת העננים לא נטענת - מציגים את הסיבה במקום מסך ריק
+for (const [name, layer] of Object.entries(clouds)) {
+  let ok = 0, bad = 0, told = false;
+  layer.on('add', () => { ok = 0; bad = 0; told = false; });
+  layer.on('tileload', () => ok++);
+  layer.on('tileerror', () => {
+    bad++;
+    if (!told && ok === 0 && bad >= 3) { told = true; notify('שכבת העננים לא נטענת: השרת של EUMETSAT לא עונה מהרשת הזו'); }
+  });
+}
+// זוכרים אילו שכבות עננים היו דלוקות, גם אחרי סגירת האפליקציה
+const CLOUD_KEY = 'rr-clouds';
+try { (JSON.parse(localStorage.getItem(CLOUD_KEY)) || []).forEach(n => clouds[n] && clouds[n].addTo(map)); } catch(e) {}
+const saveClouds = () => { try { localStorage.setItem(CLOUD_KEY, JSON.stringify(Object.keys(clouds).filter(n => map.hasLayer(clouds[n])))); } catch(e) {} };
+map.on('overlayadd overlayremove', saveClouds);
 // רענון שכבת העננים כל 10 דקות (הלוויין מצלם בערך כל 10 דקות)
-setInterval(() => { for (const l of Object.values(clouds)) if (map.hasLayer(l)) l.setParams({_t: Date.now()}); }, 10 * 60e3);
+function refreshClouds(){ for (const l of Object.values(clouds)) if (map.hasLayer(l)) l.setParams({_t: Date.now()}); }
+setInterval(() => { if (live) refreshClouds(); }, 10 * 60e3);
 L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
 const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:+$('op').value}).addTo(map);
 
@@ -202,7 +238,9 @@ function stampIL(d){
   return p.year+p.month+p.day+(p.hour==='24'?'00':p.hour)+p.minute;
 }
 const toMin = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +s.slice(8,10), +s.slice(10,12)) / 60000;
+let lastRefresh = 0;
 async function refresh(){
+  lastRefresh = Date.now();
   $('status').textContent = 'טוען פריימים…';
   // העותקים של GitHub (לא חובה - אם נכשל, רק החלון הצף מושפע)
   try {
@@ -259,7 +297,24 @@ document.querySelectorAll('[data-sheet]').forEach(btn => btn.onclick = () => ope
 document.addEventListener('pointerdown', e => { if (!$('dock').contains(e.target)) openSheet(null); });
 // ---- רענון אוטומטי ----
 let live = true;
-$('live').onclick = () => { live = !live; $('live').setAttribute('aria-pressed', live); if (live) refresh(); };
+function setLive(on){
+  live = on;
+  $('live').setAttribute('aria-pressed', on);
+  $('offbar').hidden = on;
+  if (on) { refresh(); refreshClouds(); }
+}
+// כיבוי דורש אישור; הדלקה מיידית
+$('live').onclick = () => { if (live) openSheet('sh-live'); else setLive(true); };
+$('liveKeep').onclick = () => openSheet(null);
+$('liveOff').onclick = () => { openSheet(null); setLive(false); };
+$('liveOn').onclick = () => setLive(true);
+// כשחוזרים לאפליקציה (אחרי שהייתה ברקע) - מרעננים מיד, כי הטלפון מקפיא טיימרים ברקע
+function wake(){
+  if (document.visibilityState === 'visible' && live && Date.now() - lastRefresh > 60e3) { refresh(); refreshClouds(); }
+}
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('pageshow', wake);
+window.addEventListener('focus', wake);
 // ---- התקנה ----
 const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
