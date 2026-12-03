@@ -217,10 +217,14 @@ map.createPane('clouds');
 map.getPane('clouds').style.zIndex = 350;          // מעל מפת הרקע, מתחת למכ"ם
 map.getPane('clouds').style.pointerEvents = 'none';
 const EUMETVIEW = 'https://view.eumetsat.int/geoserver/wms';
+// חותמת זמן של 10 דקות (קצב הצילום של הלוויין): אותה כתובת לכל הטעינות באותן 10 דקות,
+// כך שהשרת מכין כל תמונה פעם אחת ומחזיר אותה מיד בפעם הבאה.
+const cloudBucket = () => Math.floor(Date.now() / 600000);
 const cloudLayer = (layer) => L.tileLayer.wms(EUMETVIEW, {
   layers: layer, format: 'image/png', transparent: true, version: '1.1.1',
   pane: 'clouds', opacity: 0.65, maxZoom: 12,
-  _t: Math.floor(Date.now() / 60000),   // חותמת זמן: תמונת עננים טרייה בכל פתיחה, לא מהזיכרון
+  tileSize: 512,   // תמונות גדולות יותר = פחות בקשות לשרת = עננים מהר יותר
+  _t: cloudBucket(),
   attribution: 'עננים: &copy; <a href="https://view.eumetsat.int">EUMETSAT</a>'
 });
 const clouds = {
@@ -239,9 +243,9 @@ for (const [name, layer] of Object.entries(clouds)) {
   let ok = 0, bad = 0, told = false, watchdog = null;
   layer.on('add', () => {
     ok = 0; bad = 0; told = false;
-    // אם אחרי 6 שניות לא הגיעה אף תמונה - מבקשים את כל השכבה מחדש (קורה בפתיחה מהסמל בטלפון)
+    // אם אחרי 15 שניות לא הגיעה אף תמונה - מבקשים את כל השכבה מחדש (קורה בפתיחה מהסמל בטלפון)
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (map.hasLayer(layer) && ok === 0) layer.redraw(); }, 6000);
+    watchdog = setTimeout(() => { if (map.hasLayer(layer) && ok === 0) layer.redraw(); }, 15000);
   });
   layer.on('remove', () => clearTimeout(watchdog));
   layer.on('tileload', () => ok++);
@@ -265,13 +269,13 @@ map.on('overlayadd overlayremove', saveClouds);
 // "רענון שני" אוטומטי לעננים בלבד: באייפון, בפתיחה מהסמל, הבקשה הראשונה לעננים לפעמים לא מוצגת.
 // מבקשים את שכבת העננים מחדש אחרי 2 ו-5 שניות, ושוב בכל חזרה לאפליקציה.
 function kickClouds(){
-  for (const l of Object.values(clouds)) if (map.hasLayer(l)) { map.invalidateSize(); l.setParams({_t: Date.now()}); }
+  map.invalidateSize();   // רק תיקון גודל המסך - לא משנים את הכתובת, כדי לא לבטל בקשות שבדרך
 }
 [2000, 5000].forEach(ms => setTimeout(kickClouds, ms));
 window.addEventListener('pageshow', () => setTimeout(kickClouds, 1500));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(kickClouds, 1500); });
 // רענון שכבת העננים כל 10 דקות (הלוויין מצלם בערך כל 10 דקות)
-function refreshClouds(){ for (const l of Object.values(clouds)) if (map.hasLayer(l)) l.setParams({_t: Date.now()}); }
+function refreshClouds(){ const b = cloudBucket(); for (const l of Object.values(clouds)) if (map.hasLayer(l) && l.wmsParams._t !== b) l.setParams({_t: b}); }
 setInterval(() => { if (live) refreshClouds(); }, 10 * 60e3);
 L.rectangle(BOUNDS, {color:'#0b5d63', weight:1, fill:false, dashArray:'4 4'}).addTo(map);
 const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BOUNDS, {opacity:+$('op').value}).addTo(map);
