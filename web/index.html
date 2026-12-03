@@ -230,10 +230,23 @@ function notify(text){
 }
 // בדיקה: אם שכבת העננים לא נטענת - מציגים את הסיבה במקום מסך ריק
 for (const [name, layer] of Object.entries(clouds)) {
-  let ok = 0, bad = 0, told = false;
-  layer.on('add', () => { ok = 0; bad = 0; told = false; });
+  let ok = 0, bad = 0, told = false, watchdog = null;
+  layer.on('add', () => {
+    ok = 0; bad = 0; told = false;
+    // אם אחרי 6 שניות לא הגיעה אף תמונה - מבקשים את כל השכבה מחדש (קורה בפתיחה מהסמל בטלפון)
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => { if (map.hasLayer(layer) && ok === 0) layer.redraw(); }, 6000);
+  });
+  layer.on('remove', () => clearTimeout(watchdog));
   layer.on('tileload', () => ok++);
-  layer.on('tileerror', () => {
+  layer.on('tileerror', e => {
+    // ניסיון חוזר: עד 3 פעמים לכל תמונה, בהפרשים הולכים וגדלים
+    const t = e.tile, n = +(t.dataset.retry || 0);
+    if (n < 3) {
+      t.dataset.retry = n + 1;
+      setTimeout(() => { t.src = t.src.replace(/&_r=\d+/, '') + '&_r=' + Date.now(); }, 1500 * (n + 1));
+      return;
+    }
     bad++;
     if (!told && ok === 0 && bad >= 3) { told = true; notify('שכבת העננים לא נטענת: השרת של EUMETSAT לא עונה מהרשת הזו'); }
   });
@@ -339,6 +352,8 @@ function wake(){
 }
 // ---- עדכון אוטומטי לגרסה חדשה של האפליקציה ----
 // GitHub Actions כותב לכאן את מספר הגרסה; אם בשרת יש מספר אחר - טוענים את הגרסה החדשה, בלי מטמון
+// מנקים את ?v=... מהכתובת (נוסף רק כדי לעקוף את הזיכרון של הדפדפן)
+if (/[?&](v|check)=/.test(location.search)) { try { history.replaceState(null, '', location.pathname + location.hash); } catch(e) {} }
 const APP_VERSION = document.querySelector('meta[name=app-version]').content;
 const PLACEHOLDER = '__' + 'BUILD__';   // כתוב בחלקים כדי ש-GitHub Actions לא יחליף גם אותו
 async function checkVersion(){
