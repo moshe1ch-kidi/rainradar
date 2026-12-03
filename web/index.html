@@ -353,6 +353,25 @@ function wake(){
 }
 // ---- עדכון אוטומטי לגרסה חדשה של האפליקציה ----
 // GitHub Actions כותב לכאן את מספר הגרסה; אם בשרת יש מספר אחר - טוענים את הגרסה החדשה, בלי מטמון
+// ---- רענון מלא כפוי כשפותחים מהסמל ----
+// באייפון/אנדרואיד, אפליקציה שנפתחת מהסמל חוזרת למסך האחרון במקום להיטען מחדש.
+// לכן, רק במצב "נפתח מהסמל": בפתיחה ראשונה ובכל חזרה אחרי 20 שניות ברקע - טוענים הכל מחדש.
+const FROM_ICON = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;   // טלפון/טאבלט - גם אם קיצור הדרך נפתח כלשונית בדפדפן
+function hardReload(){ location.replace(location.pathname + '?v=' + Date.now()); }
+if (FROM_ICON) {
+  let fresh = false;
+  try { fresh = sessionStorage.getItem('rr-fresh') === '1'; sessionStorage.setItem('rr-fresh', '1'); } catch(e) { fresh = true; }
+  if (!fresh && !/[?&]v=/.test(location.search)) hardReload();   // פתיחה ראשונה: טעינה אחת נוספת, נקייה
+}
+if (FROM_ICON || IS_TOUCH) {
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 20000) hardReload();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) hardReload(); });
+}
 // מנקים את ?v=... מהכתובת (נוסף רק כדי לעקוף את הזיכרון של הדפדפן)
 if (/[?&](v|check)=/.test(location.search)) { try { history.replaceState(null, '', location.pathname + location.hash); } catch(e) {} }
 const APP_VERSION = document.querySelector('meta[name=app-version]').content;
