@@ -187,10 +187,7 @@ function fallback(reason){
     if (!map.hasLayer(heMap)) return;
     map.removeLayer(heMap); osm.addTo(map);
   }
-  fellBack = true;
-  const n = document.createElement('div');
-  n.className = 'notice'; n.textContent = reason + ' – מוצגת המפה הרגילה';
-  document.body.appendChild(n); setTimeout(() => n.remove(), 12000);
+  fellBack = true;   // מעבר שקט למפה הרגילה; הסיבה נרשמת רק ב-Console למפתחים
 }
 try { (heMap || osm).addTo(map); }
 catch(e) {
@@ -200,11 +197,6 @@ catch(e) {
   delete bases['OpenStreetMap בעברית'];   // לא להציע אותה בבחירת המפות
   osm.addTo(map);
   fellBack = true;
-  setTimeout(() => {
-    const n = document.createElement('div');
-    n.className = 'notice'; n.textContent = 'לא ניתן להציג את מפת העברית – מוצגת המפה הרגילה';
-    document.body.appendChild(n); setTimeout(() => n.remove(), 12000);
-  }, 0);
 }
 if (!heMap) setTimeout(() => fallback(HAS_WEBGL ? 'ספריית MapLibre לא נטענה (unpkg.com חסום?)' : 'האצת הגרפיקה (WebGL) כבויה בדפדפן'), 0);
 // ---- עננים בזמן אמת מלוויין Meteosat (EUMETSAT EUMETView, חינמי ופתוח) ----
@@ -248,7 +240,7 @@ for (const [name, layer] of Object.entries(clouds)) {
       return;
     }
     bad++;
-    if (!told && ok === 0 && bad >= 3) { told = true; notify('שכבת העננים לא נטענת: השרת של EUMETSAT לא עונה מהרשת הזו'); }
+    if (!told && ok === 0 && bad >= 3) { told = true; notify('העננים לא זמינים כרגע – נסה שוב מאוחר יותר'); }
   });
 }
 // זוכרים אילו שכבות עננים היו דלוקות, גם אחרי סגירת האפליקציה
