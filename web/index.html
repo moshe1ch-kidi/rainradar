@@ -69,7 +69,10 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 .offbar{position:absolute;z-index:1002;top:60px;left:50%;transform:translateX(-50%);background:#c1121f;color:#fff;padding:8px 8px 8px 14px;border-radius:10px;font-size:14px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px)}
 .offbar[hidden]{display:none}
 .offbar button{height:34px;border:0;border-radius:8px;background:#fff;color:#c1121f;font-weight:700;padding:0 12px;cursor:pointer;flex:none}
-.search{position:absolute;z-index:1000;top:10px;right:10px;width:min(320px,calc(100% - 80px));display:flex;background:var(--bg);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.2);overflow:hidden}
+.closeapp{position:absolute;z-index:1000;top:10px;right:10px;width:44px;height:44px;border:0;border-radius:12px;background:var(--bg);color:var(--ink);box-shadow:0 4px 18px rgba(0,0,0,.2);font-size:20px;line-height:1;cursor:pointer}
+.closeapp:hover{background:#eef2f3}
+.closeapp.busy{opacity:.5}
+.search{position:absolute;z-index:1000;top:10px;right:62px;width:min(320px,calc(100% - 132px));display:flex;background:var(--bg);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.2);overflow:hidden}
 .search[hidden]{display:none}
 .search input{flex:1;min-width:0;height:44px;border:0;padding:0 12px;font:16px system-ui,"Segoe UI",Arial,sans-serif;background:transparent;color:var(--ink);direction:rtl}
 .search input:focus{outline:none}
@@ -82,6 +85,7 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 </head>
 <body>
 <div id="map"></div>
+<button class="closeapp" id="closeapp" title="סגירה והתחלה מחדש" aria-label="סגירה והתחלה מחדש">✕</button>
 <form class="search" id="search" hidden role="search">
   <input id="q" type="search" placeholder="חיפוש מקום – עיר, יישוב, כתובת" aria-label="חיפוש מקום" autocomplete="off">
   <button type="submit" aria-label="חיפוש"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
@@ -571,6 +575,18 @@ if (!TOUCH_DEVICE) {
     {enableHighAccuracy: false, maximumAge: 60000, timeout: 15000}
   );
 }
+
+// ---- ✕ סגירה והתחלה מחדש ----
+// אפליקציית אינטרנט לא יכולה לסגור את עצמה, לכן: מנסים לסגור (עובד רק בחלון שנפתח ע"י הדפדפן),
+// ואם לא נסגר - מאפסים את כל מה שנשמר לפעם הזו וטוענים מחדש מאפס.
+$('closeapp').onclick = async () => {
+  $('closeapp').classList.add('busy');
+  play(false);
+  try { sessionStorage.clear(); } catch(e) {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch(e) {}
+  try { window.close(); } catch(e) {}
+  setTimeout(() => location.replace(location.pathname + '?v=' + Date.now()), 300);
+};
 
 setInterval(()=>{ if(live) refresh(); }, 5*60e3);
 refresh();
