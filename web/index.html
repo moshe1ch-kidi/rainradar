@@ -69,11 +69,23 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 .offbar{position:absolute;z-index:1002;top:60px;left:50%;transform:translateX(-50%);background:#c1121f;color:#fff;padding:8px 8px 8px 14px;border-radius:10px;font-size:14px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px)}
 .offbar[hidden]{display:none}
 .offbar button{height:34px;border:0;border-radius:8px;background:#fff;color:#c1121f;font-weight:700;padding:0 12px;cursor:pointer;flex:none}
+.search{position:absolute;z-index:1000;top:10px;right:10px;width:min(320px,calc(100% - 80px));display:flex;background:var(--bg);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.2);overflow:hidden}
+.search[hidden]{display:none}
+.search input{flex:1;min-width:0;height:44px;border:0;padding:0 12px;font:16px system-ui,"Segoe UI",Arial,sans-serif;background:transparent;color:var(--ink);direction:rtl}
+.search input:focus{outline:none}
+.search:focus-within{box-shadow:0 0 0 3px #f4b400,0 4px 18px rgba(0,0,0,.2)}
+.search button{width:44px;height:44px;border:0;background:var(--accent);color:#fff;cursor:pointer;display:grid;place-items:center}
+.search button svg{width:20px;height:20px}
+.place-label{font:600 13px system-ui,"Segoe UI",Arial,sans-serif;direction:rtl}
 .notice{position:absolute;z-index:1001;top:12px;left:50%;transform:translateX(-50%);background:#14161a;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 24px)}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<form class="search" id="search" hidden role="search">
+  <input id="q" type="search" placeholder="חיפוש מקום – עיר, יישוב, כתובת" aria-label="חיפוש מקום" autocomplete="off">
+  <button type="submit" aria-label="חיפוש"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+</form>
 <div class="offbar" id="offbar" hidden><span>⚠ הרענון האוטומטי כבוי – המפה לא מתעדכנת</span><button id="liveOn">הפעל</button></div>
 <div class="dock" id="dock">
   <!-- חלונות -->
@@ -509,6 +521,48 @@ map.on('click', async e => {
   }
   L.popup({closeButton: true, autoPan: false}).setLatLng(e.latlng).setContent(html).openOn(map);
 });
+
+// ---- נקודה אדומה: חיפוש מקום (מחשב) או המיקום שלי (טלפון) ----
+// המפה רק זזה אל הנקודה ולא מתקרבת, כדי שהמכ"ם והעננים לא יימרחו.
+map.createPane('place');
+map.getPane('place').style.zIndex = 650;            // מעל המכ"ם
+const placeDot = L.circleMarker([0, 0], {pane: 'place', radius: 8, color: '#fff', weight: 3, fillColor: '#e10a12', fillOpacity: 1});
+function showPlace(latlng, name, pan){
+  placeDot.setLatLng(latlng);
+  if (!map.hasLayer(placeDot)) placeDot.addTo(map);
+  placeDot.unbindTooltip();
+  if (name) placeDot.bindTooltip(name, {permanent: true, direction: 'top', offset: [0, -10], className: 'place-label'}).openTooltip();
+  if (pan) map.panTo(latlng);
+}
+const TOUCH_DEVICE = window.matchMedia('(pointer: coarse)').matches;
+if (!TOUCH_DEVICE) {
+  // מחשב: חיפוש לפי שם, דרך Nominatim (OpenStreetMap) - חינמי, בלי מפתח
+  $('search').hidden = false;
+  $('search').onsubmit = async ev => {
+    ev.preventDefault();
+    const q = $('q').value.trim();
+    if (!q) return;
+    $('q').blur();
+    try {
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=he'
+        + '&viewbox=33.5,33.6,36.2,29.3&q=' + encodeURIComponent(q);   // מעדיף תוצאות בישראל
+      const res = await (await fetch(url)).json();
+      if (!res.length) { notify('המקום לא נמצא'); return; }
+      const r = res[0];
+      const parts = (r.display_name || '').split(',').map(x => x.trim());
+      const name = [r.name || parts[0], parts.find((x, i) => i > 0 && x !== r.name)].filter(Boolean).slice(0, 2).join(', ');
+      showPlace([+r.lat, +r.lon], name, true);
+    } catch(e) { notify('החיפוש לא זמין כרגע'); }
+  };
+} else if ('geolocation' in navigator) {
+  // טלפון: המיקום הנוכחי. אם אין הרשאה או אין מיקום - לא מציגים כלום.
+  let first = true;
+  navigator.geolocation.watchPosition(
+    pos => { showPlace([pos.coords.latitude, pos.coords.longitude], '', first); first = false; },
+    () => {},
+    {enableHighAccuracy: false, maximumAge: 60000, timeout: 15000}
+  );
+}
 
 setInterval(()=>{ if(live) refresh(); }, 5*60e3);
 refresh();
