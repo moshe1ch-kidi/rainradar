@@ -253,7 +253,7 @@ function cloudMsg(state){
   $('reload').classList.remove('pulse');
   if (state === 'loading') {
     m.hidden = false; m.classList.remove('act'); m.textContent = 'טוען עננים…';
-    cloudTimer = setTimeout(() => cloudMsg('stuck'), 12000);
+    cloudTimer = setTimeout(() => cloudMsg('stuck'), 20000);
   } else if (state === 'stuck') {
     m.hidden = false; m.classList.add('act'); m.textContent = 'העננים לא הופיעו – לחץ כאן לרענון';
     $('reload').classList.add('pulse');
@@ -274,11 +274,17 @@ for (const [name, layer] of Object.entries(clouds)) {
   layer.on('remove', () => clearTimeout(watchdog));
   layer.on('tileload', () => ok++);
   layer.on('tileerror', e => {
-    // ניסיון חוזר: עד 3 פעמים לכל תמונה, בהפרשים הולכים וגדלים
-    const t = e.tile, n = +(t.dataset.retry || 0);
-    if (n < 3) {
+    if (e.tile.dataset.resetting === '1') return;   // שגיאה מלאכותית בזמן איפוס - לא נחשבת
+    // ניסיון חוזר עם אותה כתובת בדיוק: השרת ממשיך להכין את התמונה ברקע גם אחרי שגיאה,
+    // וכך הניסיון הבא מקבל את התמונה המוכנה (כמו רענון שני). עד 4 ניסיונות: אחרי 2, 4, 8, 12 שניות.
+    const t = e.tile, n = +(t.dataset.retry || 0), url = t.dataset.url || t.src;
+    t.dataset.url = url;
+    if (n < 4) {
       t.dataset.retry = n + 1;
-      setTimeout(() => { t.src = t.src.replace(/&_r=\d+/, '') + '&_r=' + Date.now(); }, 1500 * (n + 1));
+      setTimeout(() => {
+        t.dataset.resetting = '1'; t.removeAttribute('src');               // מאפסים כדי שהדפדפן ישלח את הבקשה שוב
+        setTimeout(() => { t.dataset.resetting = ''; t.src = url; }, 0);
+      }, [2000, 4000, 8000, 12000][n]);
       return;
     }
     bad++;
