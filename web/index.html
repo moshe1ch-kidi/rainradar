@@ -104,6 +104,7 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
     </div>
     <div class="status" id="status">טוען פריימים…</div>
     <div class="status" id="ver" style="font-size:11px"></div>
+    <pre id="dbg" style="margin:6px 0 0;max-height:150px;overflow:auto;font:11px/1.35 ui-monospace,Menlo,monospace;background:#f3f5f6;border-radius:8px;padding:6px;direction:ltr;text-align:left;white-space:pre-wrap"></pre>
   </div>
   <div class="sheet" id="sh-op" hidden>
     <div class="sh-head"><h3>שקיפות המכ"ם</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
@@ -157,6 +158,23 @@ document.getElementById('lgLab').innerHTML = COLORBAR.map(([v]) => `<span>${v}</
 const $ = id => document.getElementById(id);
 
 const map = L.map('map').setView([31.7, 35.0], 7);
+// ---- יומן בדיקה (מוצג בחלון ציר הזמן) ----
+const T0 = performance.now();
+const DBG = [];
+function dbg(msg){
+  DBG.push(((performance.now() - T0) / 1000).toFixed(1).padStart(5) + 's ' + msg);
+  if (DBG.length > 60) DBG.shift();
+  const el = document.getElementById('dbg'); if (el) el.textContent = DBG.join('\n');
+}
+{
+  let loads = 0; try { loads = +(sessionStorage.getItem('rr-loads') || 0) + 1; sessionStorage.setItem('rr-loads', loads); } catch(e) {}
+  let saved = ''; try { saved = localStorage.getItem('rr-clouds') || '(none)'; } catch(e) { saved = '(no storage)'; }
+  dbg('page load #' + loads + ' ' + location.search + ' standalone=' + (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true)
+      + ' size=' + innerWidth + 'x' + innerHeight + ' online=' + navigator.onLine);
+  dbg('saved clouds: ' + saved.replace(/[^\x20-\x7e]+/g, m => '[' + m.length + 'ch]'));
+  document.addEventListener('visibilitychange', () => dbg('visibility ' + document.visibilityState));
+  window.addEventListener('pageshow', e => dbg('pageshow persisted=' + e.persisted));
+}
 const IMS_CREDIT = ' | מכ"ם: <a href="https://ims.gov.il">השירות המטאורולוגי</a>';
 const OFM_CREDIT = '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' + IMS_CREDIT;
 // תמיכה בכתב מימין לשמאל (בלי זה האותיות בעברית מופיעות הפוכות)
@@ -266,15 +284,20 @@ for (const [name, layer] of Object.entries(clouds)) {
   layer.on('tileload', () => { if ($('cloudmsg').textContent && !$('cloudmsg').hidden) cloudMsg('done'); });
   layer.on('remove', () => { if (!Object.values(clouds).some(l => l !== layer && map.hasLayer(l))) cloudMsg('done'); });
   layer.on('add', () => {
+    dbg('cloud layer ON, map size=' + map.getSize().x + 'x' + map.getSize().y);
     ok = 0; bad = 0; told = false;
     // אם אחרי 15 שניות לא הגיעה אף תמונה - מבקשים את כל השכבה מחדש (קורה בפתיחה מהסמל בטלפון)
     clearTimeout(watchdog);
     watchdog = setTimeout(() => { if (map.hasLayer(layer) && ok === 0) layer.redraw(); }, 15000);
   });
   layer.on('remove', () => clearTimeout(watchdog));
-  layer.on('tileload', () => ok++);
+  layer.on('tileload', () => { ok++; dbg('cloud tile LOADED (' + ok + ')'); });
+  layer.on('tileloadstart', () => dbg('cloud tile request'));
+  layer.on('load', () => dbg('cloud layer: all visible tiles done, ok=' + ok + ' bad=' + bad));
+  layer.on('remove', () => dbg('cloud layer OFF'));
   layer.on('tileerror', e => {
     if (e.tile.dataset.resetting === '1') return;   // שגיאה מלאכותית בזמן איפוס - לא נחשבת
+    dbg('cloud tile ERROR (retry ' + (+(e.tile.dataset.retry || 0)) + ')');
     // ניסיון חוזר עם אותה כתובת בדיוק: השרת ממשיך להכין את התמונה ברקע גם אחרי שגיאה,
     // וכך הניסיון הבא מקבל את התמונה המוכנה (כמו רענון שני). עד 4 ניסיונות: אחרי 2, 4, 8, 12 שניות.
     const t = e.tile, n = +(t.dataset.retry || 0), url = t.dataset.url || t.src;
@@ -293,7 +316,7 @@ for (const [name, layer] of Object.entries(clouds)) {
 }
 // זוכרים אילו שכבות עננים היו דלוקות, גם אחרי סגירת האפליקציה
 const CLOUD_KEY = 'rr-clouds';
-try { (JSON.parse(localStorage.getItem(CLOUD_KEY)) || []).forEach(n => clouds[n] && clouds[n].addTo(map)); } catch(e) {}
+try { const list = JSON.parse(localStorage.getItem(CLOUD_KEY)) || []; dbg('restoring ' + list.length + ' cloud layer(s)'); list.forEach(n => clouds[n] && clouds[n].addTo(map)); } catch(e) { dbg('restore failed: ' + e.message); }
 const saveClouds = () => { try { localStorage.setItem(CLOUD_KEY, JSON.stringify(Object.keys(clouds).filter(n => map.hasLayer(clouds[n])))); } catch(e) {} };
 map.on('overlayadd overlayremove', saveClouds);
 // "רענון שני" אוטומטי לעננים בלבד: באייפון, בפתיחה מהסמל, הבקשה הראשונה לעננים לפעמים לא מוצגת.
@@ -408,7 +431,7 @@ function wake(){
 // לכן, רק במצב "נפתח מהסמל": בפתיחה ראשונה ובכל חזרה אחרי 20 שניות ברקע - טוענים הכל מחדש.
 const FROM_ICON = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;   // טלפון/טאבלט - גם אם קיצור הדרך נפתח כלשונית בדפדפן
-function hardReload(){ location.replace(location.pathname + '?v=' + Date.now()); }
+function hardReload(){ try { dbg('HARD RELOAD'); } catch(e) {} location.replace(location.pathname + '?v=' + Date.now()); }
 if (FROM_ICON) {
   let fresh = false;
   try { fresh = sessionStorage.getItem('rr-fresh') === '1'; sessionStorage.setItem('rr-fresh', '1'); } catch(e) { fresh = true; }
