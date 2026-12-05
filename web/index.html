@@ -335,7 +335,13 @@ const overlay = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAA
 
 let frames = [], idx = 0, timer = null;
 const label = s => s.slice(8,10)+':'+s.slice(10,12)+'  '+s.slice(6,8)+'/'+s.slice(4,6);
-const loadImg = f => new Promise(res=>{const i=new Image();i.onload=()=>res(f);i.onerror=()=>res(null);i.src=f.url;});
+// טעינת תמונה עם מגבלת זמן: אם אין תשובה תוך 8 שניות - מוותרים (בטלפון בקשה לפעמים "נתקעת")
+const loadImg = (f, ms = 8000) => new Promise(res => {
+  const i = new Image(); let done = false;
+  const end = v => { if (!done) { done = true; clearTimeout(t); res(v); } };
+  const t = setTimeout(() => { i.src = ''; end(null); }, ms);
+  i.onload = () => end(f); i.onerror = () => end(null); i.src = f.url;
+});
 
 // התמונות נטענות ישירות מהשירות המטאורולוגי לפי השעה (כל 5 דקות, שעתיים אחורה)
 const IMS_DIR = 'https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_';
@@ -350,35 +356,55 @@ let lastRefresh = 0;
 async function refresh(){
   lastRefresh = Date.now();
   $('status').textContent = 'טוען פריימים…';
-  // העותקים של GitHub (לא חובה - אם נכשל, רק החלון הצף מושפע)
+  dbg('radar refresh start');
+  // העותקים של GitHub (לא חובה - רק החלון הצף משתמש בהם). מגבלת זמן: 5 שניות
   try {
-    const meta = await (await fetch('frames.json?t=' + Date.now(), {cache:'no-store'})).json();
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
+    const meta = await (await fetch('frames.json?t=' + Date.now(), {cache: 'no-store', signal: ctl.signal})).json();
+    clearTimeout(tm);
     localCopies = Object.fromEntries((meta.frames || []).map(f => [f.stamp, f.url]));
     localUpdated = (meta.frames || []).map(f => f.stamp).sort().pop() || '';
-  } catch(e) { localCopies = {}; localUpdated = ''; }
+    dbg('frames.json ok: ' + Object.keys(localCopies).length + ' copies');
+  } catch(e) { localCopies = {}; localUpdated = ''; dbg('frames.json failed: ' + e.name); }
   // ניחוש שמות הקבצים לפי השעה וטעינה ישירה
   const now = Math.floor(Date.now() / 300000) * 300000, tries = [];
   for (let k = HOURS_BACK * 12; k >= 0; k--) {
     const st = stampIL(new Date(now - k * 300000));
     // פריימים מה-30 דקות האחרונות: חותמת זמן לפי הדקה, כדי שהטלפון לא יחזיר תשובה ישנה ("לא קיים") מהזיכרון.
-    // פריימים ישנים יותר לא משתנים, אז הם נשארים בזיכרון ונטענים מהר.
     const bust = k <= 6 ? '?m=' + Math.floor(Date.now() / 60000) : '';
     tries.push({stamp: st, url: IMS_DIR + st + '_0.png' + bust});
   }
-  let ok = (await Promise.all(tries.map(loadImg))).filter(Boolean);
+  // הצגה הדרגתית: כל פריים מוצג ברגע שהוא מגיע, בלי לחכות לכל השאר
+  const wasLast = !frames.length || idx >= frames.length - 1;
+  const got = new Array(tries.length).fill(null);
+  let n = 0;
+  const apply = () => {
+    const list = got.filter(Boolean);
+    if (!list.length) return;
+    const curStamp = frames[idx] && frames[idx].stamp;
+    frames = list;
+    $('slider').max = $('scrub').max = frames.length - 1;
+    if (wasLast || timer) show(frames.length - 1);
+    else { const j = frames.findIndex(f => f.stamp === curStamp); show(j >= 0 ? j : frames.length - 1); }
+    updateStatus();
+  };
+  await Promise.all(tries.map((f, i) => loadImg(f).then(r => { got[i] = r; if (r) { n++; if (!timer) apply(); } })));
+  dbg('radar: ' + n + '/' + tries.length + ' frames loaded');
   // גיבוי: אם הגישה הישירה נכשלה לגמרי - משתמשים בעותקים של GitHub
-  if (!ok.length) ok = (await Promise.all(Object.entries(localCopies).sort().map(([stamp, url]) => loadImg({stamp, url})))).filter(Boolean);
-  if (!ok.length) { $('status').textContent = 'לא נמצאו פריימים'; return; }
-  const wasLast = idx >= frames.length-1;
-  frames = ok;
-  $('slider').max = $('scrub').max = frames.length-1;
-  show(wasLast || idx >= frames.length ? frames.length-1 : idx);
+  if (!n) {
+    const local = (await Promise.all(Object.entries(localCopies).sort().map(([stamp, url]) => loadImg({stamp, url})))).filter(Boolean);
+    local.forEach((f, i) => got[i] = f);
+    dbg('radar fallback to GitHub copies: ' + local.length);
+  }
+  if (!got.some(Boolean)) { $('status').textContent = 'לא נמצאו פריימים'; return; }
+  apply();
+}
+function updateStatus(){
   const last = frames[frames.length-1].stamp;
   $('status').textContent = frames.length + ' פריימים · אחרון ' + last.slice(8,10) + ':' + last.slice(10,12);
   const age = Math.round(toMin(stampIL(new Date())) - toMin(last));
   $('status').style.color = age > 30 ? '#c1121f' : '';
   $('dot').className = age > 30 ? 'stale' : 'fresh';
-  $('dot').title = $('status').textContent;
   if (age > 30) $('status').textContent += ' · ⚠ הנתונים ישנים (' + (age >= 120 ? Math.round(age/60) + ' שעות' : age + ' דק׳') + ')';
   $('dot').title = $('status').textContent;
 }
