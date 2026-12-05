@@ -588,12 +588,22 @@ if (!TOUCH_DEVICE) {
   };
 } else if ('geolocation' in navigator) {
   // טלפון: המיקום הנוכחי. אם אין הרשאה או אין מיקום - לא מציגים כלום.
-  let first = true;
-  navigator.geolocation.watchPosition(
-    pos => { showPlace([pos.coords.latitude, pos.coords.longitude], '', first); first = false; },
-    () => {},
-    {enableHighAccuracy: false, maximumAge: 60000, timeout: 15000}
-  );
+  // בקשת ההרשאה מוצגת פעם אחת בלבד: אחרי זה מבקשים מיקום רק אם ההרשאה כבר ניתנה.
+  (async () => {
+    let state = 'prompt';
+    try { state = (await navigator.permissions.query({name: 'geolocation'})).state; } catch(e) {}
+    let asked = false;
+    try { asked = localStorage.getItem('rr-geo-asked') === '1'; } catch(e) {}
+    if (state === 'denied') return;                 // סירבת - לא שואלים שוב
+    if (state !== 'granted' && asked) return;       // כבר שאלנו פעם אחת - לא מציגים שוב את הבקשה
+    try { localStorage.setItem('rr-geo-asked', '1'); } catch(e) {}
+    let first = true;
+    navigator.geolocation.watchPosition(
+      pos => { showPlace([pos.coords.latitude, pos.coords.longitude], '', first); first = false; },
+      () => {},
+      {enableHighAccuracy: false, maximumAge: 60000, timeout: 15000}
+    );
+  })();
 }
 
 setInterval(()=>{ if(live) refresh(); }, 5*60e3);
