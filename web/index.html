@@ -82,6 +82,11 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
 .cloudmsg.act{background:#0b5d63;cursor:pointer}
 .ib.pulse{animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{background:#f4b400;color:#14161a}}
+.me{background:none;border:0}
+.me-dot{position:absolute;inset:2px;border-radius:50%;background:#e10a12;border:2px solid #fff;box-shadow:0 0 3px rgba(0,0,0,.4)}
+.me-ring{position:absolute;inset:0;border-radius:50%;background:rgba(225,10,18,.45);animation:mering 1.6s ease-out infinite}
+@keyframes mering{0%{transform:scale(1);opacity:.9}100%{transform:scale(3.2);opacity:0}}
+@media(prefers-reduced-motion:reduce){.me-ring{animation:none;opacity:.3;transform:scale(1.8)}}
 .notice{position:absolute;z-index:1001;top:12px;left:50%;transform:translateX(-50%);background:#14161a;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 24px)}
 </style>
 </head>
@@ -104,7 +109,6 @@ input[type=range].full{flex:1;accent-color:var(--accent);height:28px;direction:l
     </div>
     <div class="status" id="status">טוען פריימים…</div>
     <div class="status" id="ver" style="font-size:11px"></div>
-    <pre id="dbg" style="margin:6px 0 0;max-height:150px;overflow:auto;font:11px/1.35 ui-monospace,Menlo,monospace;background:#f3f5f6;border-radius:8px;padding:6px;direction:ltr;text-align:left;white-space:pre-wrap"></pre>
   </div>
   <div class="sheet" id="sh-op" hidden>
     <div class="sh-head"><h3>שקיפות המכ"ם</h3><button class="x" aria-label="סגירה" onclick="this.closest('.sheet').hidden=true;document.querySelectorAll('[data-sheet]').forEach(b=>b.classList.remove('on'))">✕</button></div>
@@ -642,20 +646,26 @@ if (!TOUCH_DEVICE) {
     } catch(e) { notify('החיפוש לא זמין כרגע'); }
   };
 } else if ('geolocation' in navigator) {
-  // טלפון: המיקום הנוכחי. אם אין הרשאה או אין מיקום - לא מציגים כלום.
-  // בקשת ההרשאה מוצגת פעם אחת בלבד: אחרי זה מבקשים מיקום רק אם ההרשאה כבר ניתנה.
+  // טלפון: "אתה כאן" - נקודה קטנה מהבהבת במיקום הטלפון.
+  // אישור פעם אחת: אם אישרת - לוקחים מיקום בכל פתיחה. אם סירבת - לא שואלים שוב. אם אין מיקום - לא מציגים כלום.
+  const meIcon = L.divIcon({className: 'me', html: '<span class="me-ring"></span><span class="me-dot"></span>', iconSize: [14, 14], iconAnchor: [7, 7]});
+  const meMarker = L.marker([0, 0], {icon: meIcon, pane: 'place', interactive: false, keyboard: false});
+  const showMe = (lat, lng, pan) => { meMarker.setLatLng([lat, lng]); if (!map.hasLayer(meMarker)) meMarker.addTo(map); if (pan) map.panTo([lat, lng]); };
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e) { return null; } };
   (async () => {
     let state = 'prompt';
     try { state = (await navigator.permissions.query({name: 'geolocation'})).state; } catch(e) {}
-    let asked = false;
-    try { asked = localStorage.getItem('rr-geo-asked') === '1'; } catch(e) {}
-    if (state === 'denied') return;                 // סירבת - לא שואלים שוב
-    if (state !== 'granted' && asked) return;       // כבר שאלנו פעם אחת - לא מציגים שוב את הבקשה
-    try { localStorage.setItem('rr-geo-asked', '1'); } catch(e) {}
+    if (state === 'denied' || ls('rr-geo') === 'denied') return;          // סירבת - לא שואלים שוב
+    // המיקום האחרון שנמצא - מוצג מיד, עד שמגיע מיקום חדש
+    try { const last = JSON.parse(ls('rr-geo-last')); if (last) showMe(last[0], last[1], true); } catch(e) {}
     let first = true;
     navigator.geolocation.watchPosition(
-      pos => { showPlace([pos.coords.latitude, pos.coords.longitude], '', first); first = false; },
-      () => {},
+      pos => {
+        const {latitude: lat, longitude: lng} = pos.coords;
+        ls('rr-geo', 'ok'); ls('rr-geo-last', JSON.stringify([lat, lng]));
+        showMe(lat, lng, first); first = false;
+      },
+      err => { if (err.code === 1) { ls('rr-geo', 'denied'); if (map.hasLayer(meMarker)) map.removeLayer(meMarker); } },
       {enableHighAccuracy: false, maximumAge: 60000, timeout: 15000}
     );
   })();
